@@ -2,13 +2,19 @@ from .load_image_node import LoadImageFunCodeNode
 from .color_match_node import ColorMatchFunCodeNode
 from .empty_latent_node import EmptyLatentFunCodeNode
 from .canvas_nodes import CanvasDataFunCodeNode, CanvasEditorFunCodeNode
+from .smart_tile_planner_node import SmartTilePlannerFunCodeNode
+from .auto_image_registration_node import AutoImageRegistration
+from .h3_image_reference_conditioning_node import H3ImageReferenceConditioningFunCodeNode
 
 NODE_CLASS_MAPPINGS = {
     "LoadImageFunCodeNode": LoadImageFunCodeNode,
     "ColorMatchFunCodeNode": ColorMatchFunCodeNode,
     "EmptyLatentFunCodeNode": EmptyLatentFunCodeNode,
     "CanvasDataFunCodeNode": CanvasDataFunCodeNode,
-    "CanvasEditorFunCodeNode": CanvasEditorFunCodeNode
+    "CanvasEditorFunCodeNode": CanvasEditorFunCodeNode,
+    "SmartTilePlannerFunCodeNode": SmartTilePlannerFunCodeNode,
+    "AutoImageRegistration": AutoImageRegistration,
+    "H3ImageReferenceConditioningFunCodeNode": H3ImageReferenceConditioningFunCodeNode,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -16,5 +22,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ColorMatchFunCodeNode": "Color Match FunCode",
     "EmptyLatentFunCodeNode": "Empty Latent FunCode",
     "CanvasDataFunCodeNode": "Canvas Data FunCode",
-    "CanvasEditorFunCodeNode": "Canvas Editor FunCode"
+    "CanvasEditorFunCodeNode": "Canvas Editor FunCode",
+    "SmartTilePlannerFunCodeNode": "智能分块规划 (Smart Tile Planner)",
+    "AutoImageRegistration": "Auto Image Registration (自动图像配准)",
+    "H3ImageReferenceConditioningFunCodeNode": "H3 Image 参考编码 (FunCode)",
 }

@@ -7,6 +7,9 @@
 - **FunCode/Image**
   - **Load Image FunCode**：从 input 目录选择并加载图片。
   - **Color Match FunCode**：对齐参考图的色彩风格（颜色匹配/迁移）。
+  - **智能分块规划 (Smart Tile Planner)**：按图像尺寸计算块宽、块高和重叠布局，输出可接原生分块与合并节点。
+  - **Auto Image Registration (自动图像配准)**：用参考图校正目标图的轻微几何偏移。
+  - **H3 Image 参考编码 (FunCode)**：独立控制 H3 的 VAE 参考编码尺寸，输出条件与采样 latent。
   - **Empty Latent FunCode**：按常用分辨率预设生成空 latent。
   - **Canvas Data FunCode**：聚合背景与叠加图层数据。
   - **Canvas Editor FunCode**：可视化编辑画布并导出合成图像。
@@ -21,7 +24,7 @@
    ComfyUI/custom_nodes/ComfyUI_FunCode
    ```
 
-2. 安装依赖（仅 Color Match 需要额外依赖）：
+2. 在 ComfyUI 使用的 Python 环境安装依赖。颜色匹配需要 `color-matcher`，自动图像配准与 H3 参考编码需要 OpenCV（已有可用的 `cv2` 时可直接使用）。
 
    ```bash
    pip install -r requirements.txt
@@ -55,6 +58,31 @@
 
 - 用途：将目标图的色彩风格向参考图对齐。
 - 提示：首次使用前请确保已安装依赖（见上面的安装步骤）。
+
+### 智能分块规划 (Smart Tile Planner)
+
+- 将准备切块的图接到 `image`。放大流程应使用缩放后的图；同一张图也接到原生 `Split Image into List of Tiles`。
+- `tile_width`、`tile_height`、`overlap` 接 Split。`final_width`、`final_height`、同一个 `overlap` 接原生 Merge。图块处理后应恢复到切出时的尺寸，再交给 Merge。
+- 当某轴原本恰好切成两块，且末端实际重叠达到候选块尺寸的 50%，该轴自动改为一整块。规则对宽高独立执行，实际图块可能大于候选尺寸并增加单块采样的显存用量。
+- 节点底部显示输出图片尺寸、最终分块尺寸和行列数，运行后更新。点击「分块详情」可看横纵触发状态、优化前后块数及末端重叠。`steps` 可与采样器共用；输入大于 0 时显示累计块级采样步数。`report` 可将同一份结果接到其他节点。
+
+### Auto Image Registration (自动图像配准)
+
+- `image_reference` 提供空间基准，`image_target` 是待校正图。以目标图尺寸、设备和 dtype 输出。参考图可用相同宽高比的不同分辨率。
+- 默认使用 ECC 全局仿射和局部位移校正，也可选择只做全局仿射。`strength` 控制实际几何位移幅度。低纹理、位移超限、相关性改善不足等情况会返回原目标图，并在 `report` 中说明原因。前后相关性在配准工作分辨率下计算。
+- IMAGE 批次可逐张配对，单张参考也可用于同一批次中的多张目标图。原生 IMAGE List 由 ComfyUI 逐对执行，每对返回自己的报告。
+- 悬停参数可查看作用。点击节点内的「参数说明」可一起查看各项说明和位移比例含义。
+
+### H3 Image 参考编码 (FunCode)
+
+- 将原始图块连入 `image_reference`，并连接 H3 的 CLIP 和 VAE。每个 IMAGE List 项独立编码。
+- 「视觉编码尺寸」可选 `跟随分块`、`1024`、`1280`、`1536`、`1792`、`2048`，默认 `1024`。数字控制 VAE 参考短边，较小的图块按原尺寸准备；参考尺寸按原规则对齐到 32。选择「跟随分块」时，VAE 参考短边可超过 `2048`。
+- Qwen 视觉条件沿用 ComfyUI 的 H3 编码器。`width`、`height` 单独控制采样画布；`positive` 和 `latent` 可直接连接原生 KSampler，负向条件可用 `ConditioningZeroOut`。
+
+### 分块与配准示例工作流
+
+- [通用示例](./workflows/Smart_Tile_Planner_and_Auto_Image_Registration.json) 可直接执行。它生成一张合成图及偏移裁切图，自动切出 2 行 × 1 列图块，逐块配准后合并，并预览配准前后的图像。
+- [H3 高清修复 V1.4](./workflows/H3_Image_Tiled_Upscale_V1.4_FunCode.json) 集成智能分块、H3 参考编码和逐块配准，采样由原生 KSampler 执行。导入后选择输入图和本地 H3 权重，模型文件在其他目录时可重新选择。此示例使用本机可用的 H3 INT8 CLIP。
 
 ### Empty Latent FunCode
 

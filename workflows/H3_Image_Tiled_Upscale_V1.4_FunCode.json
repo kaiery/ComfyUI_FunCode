@@ -1,0 +1,1594 @@
+{
+  "id": "6576c6d4-49c6-44cb-a924-888b071c270f",
+  "revision": 3,
+  "last_node_id": 30,
+  "last_link_id": 46,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        310,
+        340
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "title": "01 · 载入原图（单张）"
+    },
+    {
+      "id": 2,
+      "type": "ImageScaleToMaxDimension",
+      "pos": [
+        400,
+        80
+      ],
+      "size": [
+        310,
+        120
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3,
+            36
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScaleToMaxDimension"
+      },
+      "widgets_values": [
+        "nearest-exact",
+        3072
+      ],
+      "title": "02 · 输出长边",
+      "color": "#223344",
+      "bgcolor": "#30465c"
+    },
+    {
+      "id": 6,
+      "type": "SplitImageToTileList",
+      "pos": [
+        405,
+        675
+      ],
+      "size": [
+        310,
+        160
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "name": "tile_width",
+          "type": "INT",
+          "link": 38,
+          "widget": {
+            "name": "tile_width"
+          }
+        },
+        {
+          "name": "tile_height",
+          "type": "INT",
+          "link": 39,
+          "widget": {
+            "name": "tile_height"
+          }
+        },
+        {
+          "name": "overlap",
+          "type": "INT",
+          "link": 40,
+          "widget": {
+            "name": "overlap"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7,
+            8,
+            15,
+            29,
+            44
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SplitImageToTileList"
+      },
+      "widgets_values": [
+        3072,
+        3072,
+        256
+      ],
+      "title": "06 · 分块 → IMAGE List",
+      "color": "#223344",
+      "bgcolor": "#30465c"
+    },
+    {
+      "id": 7,
+      "type": "GetImageSize",
+      "pos": [
+        800,
+        80
+      ],
+      "size": [
+        330,
+        115
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "links": [
+            26
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": [
+            27
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "batch_size",
+          "type": "INT",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "GetImageSize"
+      },
+      "widgets_values": [],
+      "title": "07 · 每块原始尺寸（解码后恢复）"
+    },
+    {
+      "id": 8,
+      "type": "ResizeImageMaskNode",
+      "pos": [
+        800,
+        245
+      ],
+      "size": [
+        330,
+        135
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "input",
+          "type": "IMAGE,MASK",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "resized",
+          "type": "IMAGE",
+          "links": [
+            9
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ResizeImageMaskNode"
+      },
+      "widgets_values": [
+        "scale to multiple",
+        32,
+        "bicubic"
+      ],
+      "title": "08 · 采样尺寸对齐 32（仅测尺寸）",
+      "color": "#233b35",
+      "bgcolor": "#30594d"
+    },
+    {
+      "id": 9,
+      "type": "GetImageSize",
+      "pos": [
+        800,
+        430
+      ],
+      "size": [
+        330,
+        115
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "links": [
+            16
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": [
+            17
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "batch_size",
+          "type": "INT",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "GetImageSize"
+      },
+      "widgets_values": [],
+      "title": "09 · 每块采样尺寸"
+    },
+    {
+      "id": 11,
+      "type": "UNETLoader",
+      "pos": [
+        40,
+        930
+      ],
+      "size": [
+        440,
+        100
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            11
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "Minimax-H3-Image\\minimax_h3_image_pruned_int8_convrot.safetensors",
+        "default"
+      ],
+      "title": "11 · H3 Image 主模型",
+      "color": "#322b43",
+      "bgcolor": "#4b3e63"
+    },
+    {
+      "id": 12,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        530,
+        930
+      ],
+      "size": [
+        440,
+        100
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            12
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "H3I\\02-放大\\minimax-H3-image-高清放大_GH.safetensors",
+        1.0
+      ],
+      "title": "12 · 高清放大 LoRA",
+      "color": "#322b43",
+      "bgcolor": "#4b3e63"
+    },
+    {
+      "id": 13,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        1020,
+        930
+      ],
+      "size": [
+        440,
+        100
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            19
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "H3I\\02-放大\\minimax-H3-image-高清放大_GH.safetensors",
+        0.0
+      ],
+      "title": "13 · LoRA 2（默认旁路）",
+      "color": "#322b43",
+      "bgcolor": "#4b3e63"
+    },
+    {
+      "id": 14,
+      "type": "CLIPLoader",
+      "pos": [
+        40,
+        1080
+      ],
+      "size": [
+        440,
+        120
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            13
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "minimax",
+        "default"
+      ],
+      "title": "14 · H3 文本编码器",
+      "color": "#322b43",
+      "bgcolor": "#4b3e63"
+    },
+    {
+      "id": 15,
+      "type": "VAELoader",
+      "pos": [
+        530,
+        1080
+      ],
+      "size": [
+        440,
+        90
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            14,
+            24
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "minimax_h3_image_vae_fp16.safetensors"
+      ],
+      "title": "15 · H3 Image VAE",
+      "color": "#322b43",
+      "bgcolor": "#4b3e63"
+    },
+    {
+      "id": 16,
+      "type": "H3ImageReferenceConditioningFunCodeNode",
+      "pos": [
+        1240,
+        110
+      ],
+      "size": [
+        440,
+        350
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 13
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 14
+        },
+        {
+          "name": "image_reference",
+          "type": "IMAGE",
+          "link": 15
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 16,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 17,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            18,
+            20
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "links": [
+            22
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3ImageReferenceConditioningFunCodeNode"
+      },
+      "widgets_values": [
+        "保持构图与颜色不变，将图像高清还原为惊人的8K画质。",
+        3072,
+        3072,
+        "1024"
+      ],
+      "title": "16 · H3 参考编码 / 视觉编码尺寸",
+      "widgets_values_named": {
+        "prompt": "保持构图与颜色不变，将图像高清还原为惊人的8K画质。",
+        "width": 3072,
+        "height": 3072
+      },
+      "color": "#233b35",
+      "bgcolor": "#30594d"
+    },
+    {
+      "id": 17,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1240,
+        520
+      ],
+      "size": [
+        440,
+        75
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            21
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "widgets_values": [],
+      "title": "17 · 负向条件清零"
+    },
+    {
+      "id": 18,
+      "type": "KSampler",
+      "pos": [
+        1760,
+        110
+      ],
+      "size": [
+        330,
+        315
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 19
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 20
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 21
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 22
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": 35,
+          "widget": {
+            "name": "steps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            23
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        833914818116436,
+        "fixed",
+        6,
+        1.0,
+        "lcm",
+        "simple",
+        1.0
+      ],
+      "title": "18 · 逐块全噪声高清重绘",
+      "color": "#322b43",
+      "bgcolor": "#4b3e63"
+    },
+    {
+      "id": 19,
+      "type": "VAEDecode",
+      "pos": [
+        2140,
+        110
+      ],
+      "size": [
+        310,
+        95
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 23
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 24
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            25
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": [],
+      "title": "19 · 逐块 VAE 解码"
+    },
+    {
+      "id": 20,
+      "type": "ImageScale",
+      "pos": [
+        2140,
+        280
+      ],
+      "size": [
+        310,
+        160
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 25
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 26,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 27,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            45
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "bicubic",
+        3072,
+        3072,
+        "disabled"
+      ],
+      "title": "20 · 恢复每块原始像素尺寸",
+      "color": "#233b35",
+      "bgcolor": "#30594d"
+    },
+    {
+      "id": 21,
+      "type": "ColorTransfer",
+      "pos": [
+        2140,
+        840
+      ],
+      "size": [
+        310,
+        175
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image_target",
+          "type": "IMAGE",
+          "link": 46
+        },
+        {
+          "name": "image_ref",
+          "type": "IMAGE",
+          "link": 29
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            30
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ColorTransfer"
+      },
+      "widgets_values": [
+        "wavelet",
+        "per_frame",
+        0.0
+      ],
+      "title": "21 · 逐块颜色匹配（默认关闭）",
+      "color": "#233b35",
+      "bgcolor": "#30594d"
+    },
+    {
+      "id": 22,
+      "type": "ImageMergeTileList",
+      "pos": [
+        2550,
+        280
+      ],
+      "size": [
+        340,
+        180
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image_list",
+          "type": "IMAGE",
+          "link": 30
+        },
+        {
+          "name": "final_width",
+          "type": "INT",
+          "link": 41,
+          "widget": {
+            "name": "final_width"
+          }
+        },
+        {
+          "name": "final_height",
+          "type": "INT",
+          "link": 42,
+          "widget": {
+            "name": "final_height"
+          }
+        },
+        {
+          "name": "overlap",
+          "type": "INT",
+          "link": 43,
+          "widget": {
+            "name": "overlap"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            34
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageMergeTileList"
+      },
+      "widgets_values": [
+        3072,
+        3072,
+        256
+      ],
+      "title": "22 · List 合并 / 正弦权重融合",
+      "color": "#223344",
+      "bgcolor": "#30465c"
+    },
+    {
+      "id": 23,
+      "type": "SaveImage",
+      "pos": [
+        2980,
+        110
+      ],
+      "size": [
+        380,
+        490
+      ],
+      "flags": {},
+      "order": 25,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 34
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "H3_Tiled_Upscale_V1.4"
+      ],
+      "title": "23 · 保存高清图"
+    },
+    {
+      "id": 24,
+      "type": "Note",
+      "pos": [
+        40,
+        1280
+      ],
+      "size": [
+        680,
+        220
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "V1.4 · 智能分块规划 + H3 参考编码 + 自动图像配准\n选择原图，检查本地 H3 扩散模型、CLIP、VAE 和 LoRA 下拉选项。\n规划节点读取缩放后的图，直接驱动 Split 与 Merge。运行后查看节点底部的尺寸与行列数。\n节点 16 设置视觉编码尺寸，默认 1024。全自动分块可能增加单块采样显存。"
+      ],
+      "title": "使用说明",
+      "color": "#453a25",
+      "bgcolor": "#655338"
+    },
+    {
+      "id": 25,
+      "type": "Note",
+      "pos": [
+        760,
+        1280
+      ],
+      "size": [
+        710,
+        220
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "原始分块为 H3 编码和配准的参考。采样使用原生 KSampler。\nVAE 解码后恢复图块尺寸，再配准、做可选颜色匹配并合并。\n配准保留图块尺寸，校正无有效改善时使用原重绘块。工作流面向单图。"
+      ],
+      "title": "行为差异与限制",
+      "color": "#453a25",
+      "bgcolor": "#655338"
+    },
+    {
+      "id": 26,
+      "type": "Note",
+      "pos": [
+        1530,
+        1280
+      ],
+      "size": [
+        820,
+        220
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "节点 16 的视觉编码尺寸控制 H3 的 VAE 参考编码。选择跟随分块时，参考尺寸按图块宽高向上对齐到 32。\n节点 08 的尺寸对齐用于采样。节点 20 恢复实际图块宽高。颜色匹配默认强度为 0。\n采样步数与规划节点共享。累计步数为块数 × 每块步数。"
+      ],
+      "title": "尺寸 / 颜色说明",
+      "color": "#453a25",
+      "bgcolor": "#655338"
+    },
+    {
+      "id": 27,
+      "type": "Note",
+      "pos": [
+        2550,
+        670
+      ],
+      "size": [
+        810,
+        180
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "需要支持 MiniMaxH3ImageConditioning、原生分块、原生合并和 ColorTransfer 的 ComfyUI。\n三个 FunCode 节点随 ComfyUI_FunCode 加载，H3 参考编码和自动配准需要 cv2。\n模型载入和显存管理交给 ComfyUI。无模型的通用验证示例可独立运行。"
+      ],
+      "title": "原生依赖与验证",
+      "color": "#453a25",
+      "bgcolor": "#655338"
+    },
+    {
+      "id": 28,
+      "type": "PrimitiveInt",
+      "pos": [
+        1760,
+        500
+      ],
+      "size": [
+        330,
+        90
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            35,
+            37
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "widgets_values": [
+        6,
+        "fixed"
+      ],
+      "title": "采样步数（与 KSampler 共用）"
+    },
+    {
+      "id": 29,
+      "type": "SmartTilePlannerFunCodeNode",
+      "pos": [
+        391,
+        250
+      ],
+      "size": [
+        360,
+        326
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 36
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": 37,
+          "widget": {
+            "name": "steps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tile_width",
+          "type": "INT",
+          "links": [
+            38
+          ]
+        },
+        {
+          "name": "tile_height",
+          "type": "INT",
+          "links": [
+            39
+          ]
+        },
+        {
+          "name": "overlap",
+          "type": "INT",
+          "links": [
+            40,
+            43
+          ]
+        },
+        {
+          "name": "final_width",
+          "type": "INT",
+          "links": [
+            41
+          ]
+        },
+        {
+          "name": "final_height",
+          "type": "INT",
+          "links": [
+            42
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SmartTilePlannerFunCodeNode"
+      },
+      "widgets_values": [
+        3072,
+        256,
+        0
+      ],
+      "title": "智能分块规划"
+    },
+    {
+      "id": 30,
+      "type": "AutoImageRegistration",
+      "pos": [
+        2140,
+        492
+      ],
+      "size": [
+        316,
+        295
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image_reference",
+          "type": "IMAGE",
+          "link": 44
+        },
+        {
+          "name": "image_target",
+          "type": "IMAGE",
+          "link": 45
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            46
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "AutoImageRegistration"
+      },
+      "widgets_values": [
+        true,
+        "affine + local",
+        640,
+        0.94,
+        7,
+        0.035,
+        0.01,
+        1
+      ],
+      "title": "逐块自动图像配准"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      7,
+      6,
+      0,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
+      6,
+      0,
+      8,
+      0,
+      "IMAGE"
+    ],
+    [
+      9,
+      8,
+      0,
+      9,
+      0,
+      "IMAGE"
+    ],
+    [
+      11,
+      11,
+      0,
+      12,
+      0,
+      "MODEL"
+    ],
+    [
+      12,
+      12,
+      0,
+      13,
+      0,
+      "MODEL"
+    ],
+    [
+      13,
+      14,
+      0,
+      16,
+      0,
+      "CLIP"
+    ],
+    [
+      14,
+      15,
+      0,
+      16,
+      1,
+      "VAE"
+    ],
+    [
+      15,
+      6,
+      0,
+      16,
+      2,
+      "IMAGE"
+    ],
+    [
+      16,
+      9,
+      0,
+      16,
+      3,
+      "INT"
+    ],
+    [
+      17,
+      9,
+      1,
+      16,
+      4,
+      "INT"
+    ],
+    [
+      18,
+      16,
+      0,
+      17,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      19,
+      13,
+      0,
+      18,
+      0,
+      "MODEL"
+    ],
+    [
+      20,
+      16,
+      0,
+      18,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      21,
+      17,
+      0,
+      18,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      22,
+      16,
+      1,
+      18,
+      3,
+      "LATENT"
+    ],
+    [
+      23,
+      18,
+      0,
+      19,
+      0,
+      "LATENT"
+    ],
+    [
+      24,
+      15,
+      0,
+      19,
+      1,
+      "VAE"
+    ],
+    [
+      25,
+      19,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      26,
+      7,
+      0,
+      20,
+      1,
+      "INT"
+    ],
+    [
+      27,
+      7,
+      1,
+      20,
+      2,
+      "INT"
+    ],
+    [
+      29,
+      6,
+      0,
+      21,
+      1,
+      "IMAGE"
+    ],
+    [
+      30,
+      21,
+      0,
+      22,
+      0,
+      "IMAGE"
+    ],
+    [
+      34,
+      22,
+      0,
+      23,
+      0,
+      "IMAGE"
+    ],
+    [
+      35,
+      28,
+      0,
+      18,
+      4,
+      "INT"
+    ],
+    [
+      36,
+      2,
+      0,
+      29,
+      0,
+      "IMAGE"
+    ],
+    [
+      37,
+      28,
+      0,
+      29,
+      1,
+      "INT"
+    ],
+    [
+      38,
+      29,
+      0,
+      6,
+      1,
+      "INT"
+    ],
+    [
+      39,
+      29,
+      1,
+      6,
+      2,
+      "INT"
+    ],
+    [
+      40,
+      29,
+      2,
+      6,
+      3,
+      "INT"
+    ],
+    [
+      41,
+      29,
+      3,
+      22,
+      1,
+      "INT"
+    ],
+    [
+      42,
+      29,
+      4,
+      22,
+      2,
+      "INT"
+    ],
+    [
+      43,
+      29,
+      2,
+      22,
+      3,
+      "INT"
+    ],
+    [
+      44,
+      6,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      45,
+      20,
+      0,
+      30,
+      1,
+      "IMAGE"
+    ],
+    [
+      46,
+      30,
+      0,
+      21,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "A · 输出尺寸与原生分块",
+      "bounding": [
+        15,
+        25,
+        747,
+        830
+      ],
+      "color": "#4275a1",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "B · 图块与原生采样尺寸",
+      "bounding": [
+        775,
+        25,
+        390,
+        558
+      ],
+      "color": "#43856d",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "C · 原生模型加载与 LoRA",
+      "bounding": [
+        15,
+        875,
+        1465,
+        350
+      ],
+      "color": "#7162a0",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "D · H3 参考编码与条件",
+      "bounding": [
+        1215,
+        25,
+        490,
+        600
+      ],
+      "color": "#43856d",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "E · 扩散采样、配准与颜色",
+      "bounding": [
+        1735,
+        25,
+        740,
+        1045
+      ],
+      "color": "#7162a0",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 6,
+      "title": "F · 合并与保存",
+      "bounding": [
+        2525,
+        25,
+        860,
+        610
+      ],
+      "color": "#4275a1",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.5,
+      "offset": [
+        30,
+        45
+      ]
+    }
+  },
+  "version": 0.4
+}
