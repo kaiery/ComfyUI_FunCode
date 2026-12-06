@@ -6,7 +6,6 @@
 
 - **FunCode/Image**
   - **Load Image FunCode**：从 input 目录选择并加载图片。
-  - **Color Match FunCode**：对齐参考图的色彩风格（颜色匹配/迁移）。
   - **智能分块规划 (Smart Tile Planner)**：按图像尺寸计算块宽、块高和重叠布局，输出可接原生分块与合并节点。
   - **Auto Image Registration (自动图像配准)**：用参考图校正目标图的轻微几何偏移。
   - **H3 Image 参考编码 (FunCode)**：独立控制 H3 的 VAE 参考编码尺寸，输出条件与采样 latent。
@@ -24,7 +23,7 @@
    ComfyUI/custom_nodes/ComfyUI_FunCode
    ```
 
-2. 在 ComfyUI 使用的 Python 环境安装依赖。颜色匹配需要 `color-matcher`，自动图像配准与 H3 参考编码需要 OpenCV（已有可用的 `cv2` 时可直接使用）。
+2. 自动图像配准与 H3 参考编码需要 OpenCV。如果 ComfyUI 的 Python 环境尚未安装 OpenCV，请运行以下命令。
 
    ```bash
    pip install -r requirements.txt
@@ -53,11 +52,6 @@
 - 关闭弹窗后，仍可根据回收目录中 `metadata.json` 记录的原相对路径，手动将同目录图片移回 input 对应目录；若原文件名已存在，先重命名现有文件，避免覆盖。原目录若已被移除，先重新创建目录再恢复。回收目录不会自动清空，也不会出现在图库中。
 - 重命名和删除会同步当前画布中引用同一文件的 Load Image / Load Image FunCode 节点；删除当前选中图片会清空选择，需要重新选图。磁盘上已保存的工作流需自行更新文件引用。
 - 更新本功能后，**重启 ComfyUI 并强制刷新浏览器**，以加载文件操作接口和新版图库脚本。
-
-### Color Match FunCode
-
-- 用途：将目标图的色彩风格向参考图对齐。
-- 提示：首次使用前请确保已安装依赖（见上面的安装步骤）。
 
 ### 智能分块规划 (Smart Tile Planner)
 
