@@ -476,6 +476,9 @@ function showGallery(widget, node) {
                     try { image.callback(newName); }
                     catch (error) { console.warn("FunCode gallery: image preview callback failed", error); }
                 } else if (!newName) {
+                    // Nodes 2.0 renders the cached output, even after the widget is empty.
+                    delete app.nodeOutputs?.[current.id];
+                    current.images = undefined;
                     current.imgs = [];
                     current.imageIndex = null;
                 }

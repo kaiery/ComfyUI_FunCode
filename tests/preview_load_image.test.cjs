@@ -76,12 +76,19 @@ async function openGallery(options = {}) {
   };
   const widget = { name: "image", value: "a.png", options: { values: options.initialFilenames || ["stale.png"] } };
   const otherWidget = { name: "image", value: "a.png", options: { values: ["a.png", "z.png"] } };
-  const otherNode = { comfyClass: "LoadImage", widgets: [otherWidget], setDirtyCanvas() {} };
+  const otherNode = { id: 2, comfyClass: "LoadImage", widgets: [otherWidget], setDirtyCanvas() {} };
+  const nodeOutputs = {
+    1: { images: [{ filename: "a.png" }] },
+    2: { images: [{ filename: "a.png" }] },
+    3: { images: [{ filename: "z.png" }] },
+  };
+  const unrelated = { id: 3, comfyClass: "LoadImage", widgets: [{ name: "image", value: "z.png" }] };
   const dialogs = { prompt: null, confirm: true };
   const observers = [];
   let open;
   let extension;
   const node = {
+    id: 1,
     comfyClass: "LoadImageFunCodeNode",
     widgets: [widget],
     addWidget(type, label, value, callback) { open = callback; },
@@ -90,7 +97,7 @@ async function openGallery(options = {}) {
   const source = fs.readFileSync(path.join(__dirname, "../js/preview_load_image.js"), "utf8")
     .replace(/^import .*;\r?\n/gm, "");
   const context = vm.createContext({
-    app: { graph: { _nodes: [node, otherNode] }, registerExtension(value) { extension = value; } },
+    app: { nodeOutputs, graph: { _nodes: [node, otherNode, unrelated] }, registerExtension(value) { extension = value; } },
     api: {
       apiURL: url => url,
       async fetchApi(url, options) {
@@ -165,7 +172,7 @@ async function openGallery(options = {}) {
   const find = (tag, label) => controls.find(item => item.tagName === tag && (!label || item.textContent === label));
   await settle();
   return {
-    server, requests, widget, document, body, gallery, content, dialogs, otherWidget, otherNode, observers,
+    server, requests, widget, document, body, gallery, content, dialogs, otherWidget, otherNode, observers, nodeOutputs,
     refresh: find("button", "Refresh"),
     undo: find("button", "Undo Delete"),
     up: header.children[3].children[0],
@@ -397,10 +404,13 @@ test("rename preserves extension and updates live image nodes without closing th
 
 test("delete clears selected image references and Undo Delete restores the file option", async () => {
   const ui = await openGallery();
+  ui.otherNode.images = ui.nodeOutputs[2].images;
   await ui.action("delete", "a.png");
   assert.equal(ui.widget.value, "");
   assert.equal(ui.otherWidget.value, "");
   assert.equal(ui.otherNode.imgs.length, 0);
+  assert.equal(ui.otherNode.images, undefined);
+  assert.deepEqual(Object.keys(ui.nodeOutputs), ["3"]);
   assert.deepEqual(ui.names(), ["z.png"]);
   assert.equal(ui.undo.hidden, false);
   await ui.undo.onclick();
@@ -408,6 +418,7 @@ test("delete clears selected image references and Undo Delete restores the file 
   assert.deepEqual(ui.names(), ["z.png", "a.png"]);
   assert.equal(ui.undo.hidden, true);
   assert.equal(ui.widget.value, ""); // Restore does not silently select a replacement.
+  assert.deepEqual(Object.keys(ui.nodeOutputs), ["3"]);
   assert.ok(ui.otherWidget.options.values.includes("a.png"));
   ui.close.onclick();
 });
@@ -416,6 +427,7 @@ test("cancelled operations and conflicts leave files and selection unchanged", a
   const ui = await openGallery();
   ui.dialogs.confirm = false;
   await ui.action("delete", "a.png");
+  assert.deepEqual(Object.keys(ui.nodeOutputs), ["1", "2", "3"]);
   await ui.action("rename", "a.png"); // prompt returns null
   assert.equal(ui.requests.length, 1);
   ui.dialogs.prompt = "z";

@@ -42,6 +42,10 @@ pip-delete-this-directory.txt
 !/tests/preview_gallery.browser.test.cjs
 !/tests/test_input_image_files.py
 !/tests/test_tile_planner_and_registration.py
+!/tests/test_preview_video.py
+!/tests/preview_video.browser.test.cjs
+!/tests/nodes2.browser.test.cjs
+!/tests/nodes2.browser.test.cjs
 htmlcov/
 .tox/
 .nox/

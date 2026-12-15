@@ -1,6 +1,5 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
 
 const DEFAULT_PAYLOAD = {
   version: 1,
@@ -550,21 +549,20 @@ class PromptGroupsEditor {
       nextInputs.length === this.node.inputs.length &&
       nextInputs.every((input, index) => input === this.node.inputs[index]);
     if (unchanged) return;
+    // LiteGraph resolves links by slot index. Snapshot them before reordering.
+    const moves = [];
+    if (this.node.graph) {
+      this.node.inputs.forEach((input, index) => {
+        const target = nextInputs.indexOf(input);
+        if (target === index) return;
+        const link = this.node.getInputLink(index);
+        if (link) moves.push({ link, target });
+      });
+    }
+    // Free both destinations before swapping connected slots, keeping link IDs and reroutes.
+    for (const { link, target } of moves) link.target_slot = nextInputs.length + target;
     this.node.inputs = nextInputs;
-    this.updateInputLinkSlots();
-  }
-
-  updateInputLinkSlots() {
-    const links = this.node.graph?.links || app.graph?.links;
-    if (!links || !this.node.inputs) return;
-    this.node.inputs.forEach((input, index) => {
-      const linkIds = Array.isArray(input.link) ? input.link : [input.link];
-      for (const linkId of linkIds) {
-        if (linkId == null) continue;
-        const link = links[linkId];
-        if (link) link.target_slot = index;
-      }
-    });
+    for (const { link, target } of moves) link.target_slot = target;
   }
 
   resizeNode() {
@@ -580,7 +578,6 @@ class PromptGroupsEditor {
     this.resizeFrame = requestAnimationFrame(() => {
       this.resizeFrame = requestAnimationFrame(() => {
         this.resizeFrame = null;
-        this.refreshTextAreaLayout();
         this.resizeNode();
         this.node.setDirtyCanvas(true, true);
       });
@@ -609,10 +606,7 @@ class PromptGroupsEditor {
     const entry = this.textWidgets.get(groupId);
     if (!entry) return;
     entry.resizeObserver?.disconnect();
-    const widgetIndex = this.node.widgets?.indexOf(entry.widget);
-    if (widgetIndex >= 0) this.node.widgets.splice(widgetIndex, 1);
-    if (entry.wrapper?.parentNode) entry.wrapper.parentNode.removeChild(entry.wrapper);
-    if (entry.textArea?.parentNode) entry.textArea.parentNode.removeChild(entry.textArea);
+    entry.wrapper.remove();
     this.textWidgets.delete(groupId);
   }
 
@@ -677,7 +671,6 @@ class PromptGroupsEditor {
     if (!entry?.textArea) return group.text || "";
     const text = entry.textArea.value || "";
     group.text = text;
-    if (entry.widget) entry.widget.value = text;
     this.persistToProperties();
     return text;
   }
@@ -1017,45 +1010,37 @@ class PromptGroupsEditor {
   getGroupTextArea(group, index) {
     let entry = this.textWidgets.get(group.id);
     if (!entry) {
-      const widgetName = `prompt_group_text_${group.id}`;
-      const result = ComfyWidgets.STRING(
-        this.node,
-        widgetName,
-        ["STRING", { default: group.text || "", multiline: true, dynamicPrompts: true }],
-        app,
-      );
-      const widget = result.widget;
-      widget.serialize = false;
-      widget.hidden = true;
-      widget.disabled = true;
-      widget.computeSize = () => [0, 0];
-      widget.draw = () => {};
-      const textArea = widget.inputEl || document.createElement("textarea");
+      // The editor owns its textareas. Registering each as another DOM widget
+      // lets Classic move it into a separate host when the node is mounted.
+      const textArea = document.createElement("textarea");
+      textArea.className = "comfy-multiline-input";
+      textArea.spellcheck = app.ui?.settings?.getSettingValue?.("Comfy.TextareaWidget.Spellcheck") ?? false;
       textArea.dataset.funcodePromptGroup = group.id;
       textArea.addEventListener("input", () => {
-        group.text = textArea.value;
-        widget.value = textArea.value;
+        entry.group.text = textArea.value;
         this.sync();
       });
+      textArea.addEventListener("wheel", (event) => {
+        if (!event.ctrlKey && textArea.scrollHeight > textArea.clientHeight) event.stopPropagation();
+      });
       const wrapper = document.createElement("div");
-      const initialHeight = normalizeTextAreaHeight(group.textarea_height);
+      wrapper.appendChild(textArea);
       applyStyles(wrapper, {
         width: "100%",
         maxWidth: "100%",
         minWidth: "0",
-        height: `${initialHeight + TEXTAREA_BOTTOM_GAP}px`,
         minHeight: `${MIN_TEXTAREA_HEIGHT + TEXTAREA_BOTTOM_GAP}px`,
         position: "relative",
         display: "block",
         boxSizing: "border-box",
         overflow: "visible",
       });
-      entry = { widget, textArea, wrapper, group: null, resizeObserver: null };
+      entry = { textArea, wrapper, group, resizeObserver: null };
       entry.resizeObserver = new ResizeObserver(() => {
-        const nextHeight = normalizeTextAreaHeight(textArea.offsetHeight || textArea.getBoundingClientRect().height);
-        const currentHeight = normalizeTextAreaHeight(entry.group?.textarea_height);
-        if (nextHeight === currentHeight) return;
-        if (entry.group) entry.group.textarea_height = nextHeight;
+        if (!textArea.offsetHeight) return;
+        const nextHeight = normalizeTextAreaHeight(textArea.offsetHeight);
+        if (nextHeight === normalizeTextAreaHeight(entry.group.textarea_height)) return;
+        entry.group.textarea_height = nextHeight;
         applyStyles(wrapper, {
           height: `${nextHeight + TEXTAREA_BOTTOM_GAP}px`,
           minHeight: `${MIN_TEXTAREA_HEIGHT + TEXTAREA_BOTTOM_GAP}px`,
@@ -1069,7 +1054,6 @@ class PromptGroupsEditor {
       this.textWidgets.set(group.id, entry);
     }
     entry.group = group;
-    entry.widget.value = group.text || "";
     entry.textArea.value = group.text || "";
     entry.textArea.placeholder = index === 0 ? "Type prompt text here..." : "";
     const textareaHeight = normalizeTextAreaHeight(group.textarea_height);
@@ -1101,31 +1085,7 @@ class PromptGroupsEditor {
       pointerEvents: "auto",
       transform: "none",
     });
-    if (entry.textArea.parentNode !== entry.wrapper) {
-      entry.wrapper.innerHTML = "";
-      entry.wrapper.appendChild(entry.textArea);
-    }
     return entry.wrapper;
-  }
-
-  refreshTextAreaLayout() {
-    for (const entry of this.textWidgets.values()) {
-      const textareaHeight = normalizeTextAreaHeight(entry.group?.textarea_height);
-      applyStyles(entry.wrapper, {
-        height: `${textareaHeight + TEXTAREA_BOTTOM_GAP}px`,
-        minHeight: `${MIN_TEXTAREA_HEIGHT + TEXTAREA_BOTTOM_GAP}px`,
-      });
-      applyStyles(entry.textArea, {
-        position: "relative",
-        display: "block",
-        width: "100%",
-        height: `${textareaHeight}px`,
-        minHeight: `${MIN_TEXTAREA_HEIGHT}px`,
-        maxHeight: `${MAX_TEXTAREA_HEIGHT}px`,
-        opacity: "1",
-        pointerEvents: "auto",
-      });
-    }
   }
 }
 

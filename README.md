@@ -1,6 +1,6 @@
 # ComfyUI_FunCode
 
-一组面向 ComfyUI 的自定义节点集合，提供常用图像工具与 LLM 节点。
+一组面向 ComfyUI 的自定义节点集合，提供图像处理、视频预览与 LLM 节点。
 
 ## 功能概览
 
@@ -10,8 +10,13 @@
   - **Auto Image Registration (自动图像配准)**：用参考图校正目标图的轻微几何偏移。
   - **H3 Image 参考编码 (FunCode)**：独立控制 H3 的 VAE 参考编码尺寸，输出条件与采样 latent。
   - **Empty Latent FunCode**：按常用分辨率预设生成空 latent。
-  - **Canvas Data FunCode**：聚合背景与叠加图层数据。
-  - **Canvas Editor FunCode**：可视化编辑画布并导出合成图像。
+- **FunCode/Canvas**
+  - **Canvas Data FunCode** 聚合背景与叠加图层数据。
+  - **Canvas Editor FunCode** 可视化编辑画布并导出合成图像。
+- **FunCode/Prompt**
+  - **Prompt Groups FunCode** 按组编辑和组合提示词，支持外接文本与本地预设。
+- **FunCode/Video**
+  - **Preview Video FunCode** 支持本地选片和上游 VIDEO 预览，接线后可点击左下角磁盘开关自动保存。
 - **FunCode/LLM**
   - **Any LLM FunCode**：调用任意大模型，支持系统提示词/用户提示词，可选输入图像（取决于服务端是否支持）。
 
@@ -29,13 +34,18 @@
    pip install -r requirements.txt
    ```
 
-3. 重启 ComfyUI。
+3. 重启 ComfyUI 并强制刷新浏览器，加载新的节点脚本。
+
+旧工作流中的颜色匹配请改用 ComfyUI 原生 **Transfer Color**（`ColorTransfer`）。按名称连接 `image_target` 和 `image_ref`，两者的顺序与旧节点相反。旁路时原生节点传递目标图。旧版 `mkl` 可选 `mkl_lab`，算法和色彩空间有差异，请复核效果。
 
 ## 使用说明
 
 安装完成后，在节点面板中可在以下分类找到本项目节点：
 
 - `FunCode/Image`
+- `FunCode/Canvas`
+- `FunCode/Prompt`
+- `FunCode/Video`
 - `FunCode/LLM`
 
 ### Load Image FunCode
@@ -85,15 +95,38 @@
 ### Canvas Data FunCode
 
 - 用途：将背景图与多个叠加图层打包为画布数据。
-- 输出：fc_data_json。
+- 输出 `canvas_data`，可接 Canvas Editor FunCode。
 
 ### Canvas Editor FunCode
 
 - 用途：在画布上可视化编辑图层、文本与背景。
-- 输入：fc_data_json（来自 Canvas Data FunCode）。
+- 连接 `canvas_data` 后点击 **Load**。编辑区按比例显示横图和竖图，调整节点大小不改变导出分辨率。
+- 点击 **Text** 在节点内展开文字面板。节点较小时可在工具区滚动，点击 **Close Panel** 收起。
 - 输出：image（合成后的图像）。
 - 保存：保存到 `ComfyUI/input/FunCodeCanvas` 目录。
 - 导入：从 `ComfyUI/input/FunCodeCanvas` 目录导入。
+
+### Prompt Groups FunCode
+
+- 点击 **+ Group** 添加分组。勾选的分组按界面顺序输出，工作流保存各组文本和输入框高度。
+- 外接文本覆盖对应组的手写内容。用 **Up** 或 **Down** 调整顺序时，连线跟随原组。断开后使用该组保存的文本。
+- 旧工作流若曾调序或重开后修改过提示词，建议首次打开时用 Preview Any 核对输出，已覆盖的旧数据无法自动还原。
+
+### Preview Video FunCode
+
+在 **FunCode → Video** 中添加 **Preview Video FunCode**。经典画布和 Nodes 2.0 使用同一个节点。旧版 V2 工作流打开后会自动迁移，重新保存即可使用正式版节点名。
+
+- **本地选片**　点击 **Open Gallery** 浏览 ComfyUI 的 `input` 目录。弹窗只列出文件夹和视频，鼠标悬停可静音试看，单击即可在节点内播放，无需排队。**Upload Video** 将本机视频上传到当前目录并选中它。 本地模式隐藏磁盘按钮，即使旧工作流或 API 中开启了自动保存，也只会生成临时预览。
+- **上游视频**　接入 `video` 后收起 `file` 和 **Open Gallery**，左下角立即出现磁盘按钮，首次运行前即可操作。断开连线后自动关闭保存并恢复之前的本地选择。两种模式都将原始 VIDEO 传给下游。
+- **自动保存**　单击磁盘切换开关。空心表示仅预览，绿色实心表示已开启，白色勾号表示当前视频已保存。悬停可查看已保存文件的路径。点击只改变下次运行的行为，不会复制当前视频。开关随节点保存在工作流中，API 可传布尔值 `auto_save`。
+- **保存路径**　`filename` 以 ComfyUI 的 `output/` 为起点。只填 `成片` 会生成 `output/成片_00001_.mp4`，填 `项目A/镜头01/成片` 会生成 `output/项目A/镜头01/成片_00001_.mp4`。目录自动创建，同目录的同名前缀自动递增编号。支持 `/` 和 `\` 分隔目录，也可以写 `%date:yyyy-MM-dd%/%width%x%height%/成片`。请使用相对路径，省略开头的 `output/`。
+- **预览与下载**　自动保存关闭时，运行结果写入 `temp/funcode_preview_video/`。开启后直接播放 `output/` 中的成片。右键 **Download original video** 或 **Download video** 可通过浏览器下载当前文件。
+- **视频尺寸**　拖动节点右下角可放大或缩小面板，视频保持原始比例。播放器下方独立显示原始宽高，如 `1920 × 1080 px`。有空间时同时显示可读取的帧率、帧数和时长，节点较窄时悬停信息栏查看完整内容。画面与播放控件都不会被信息栏遮挡。
+- **视频管理**　沿用 Load Image FunCode 的目录导航、筛选、排序、刷新、缩略图宽高和等比例缩放。视频弹窗单独保存尺寸设置。**Rename** 保留原目录和扩展名，**Delete** 经确认后将视频移入 `input/.funcode-trash/`，关闭弹窗前可用 **Undo Delete** 逐次恢复。已保存工作流中的旧路径需要手动更新。
+- **编码与兼容性**　`format` 默认输出 MP4。浏览器无法直接播放某些编码时，可选 `mp4`、`h264` 和 `re-encode` 后运行。CRF 默认为 23，越小通常画质越高。WebM 请搭配 `codec = auto`。
+- **嵌入工作流**　`embed workflow` 默认开启，遵循 ComfyUI 的 `--disable-metadata` 全局设置。安装 Video Helper Suite 后，可将含工作流的预览 MP4 拖回画布恢复。分享前可关闭该选项并重新运行，原始视频文件不会被改写。
+
+移植自 [elgalardi/ComfyUI-PreviewVideo](https://github.com/elgalardi/ComfyUI-PreviewVideo) 1.2.3，保留 [MIT 许可](./video/LICENSE)。使用 ComfyUI 原生视频 API 和 PyAV，已在 ComfyUI 0.49.0、前端 1.61.21 验证。更新后重启 ComfyUI 并强制刷新浏览器。
 
 ### Any LLM FunCode
 

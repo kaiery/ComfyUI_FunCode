@@ -155,6 +155,7 @@ const initEvents = () => {
         const instance = instances.get(String(data.node_id));
         if (!instance) return;
         await instance.ensureReady();
+        instance.hasExportSlot = true;
         if (data.canvas_data) {
             await instance.maybeApplyCanvasData(data.canvas_data);
         }
@@ -172,9 +173,7 @@ class FunCanvas {
         this.fabric = null;
         this.canvasWidth = normalizeCanvasDimension(savedProperties.canvasWidth);
         this.canvasHeight = normalizeCanvasDimension(savedProperties.canvasHeight);
-        this.displayWidth = this.canvasWidth;
-        this.displayHeight = this.canvasHeight;
-        this.controlHeight = 120; // Increased estimate for 3-row layout
+        this.hasExportSlot = false;
         this.container = document.createElement("div");
         this.container.style.position = "relative";
         this.container.style.width = "100%";
@@ -184,19 +183,24 @@ class FunCanvas {
         this.displayWrapper = document.createElement("div");
         this.displayWrapper.style.position = "relative";
         this.displayWrapper.style.flex = "1";
+        this.displayWrapper.style.minHeight = "0";
         this.displayWrapper.style.width = "100%";
         this.displayWrapper.style.display = "flex";
         this.displayWrapper.style.justifyContent = "center";
         this.displayWrapper.style.alignItems = "center";
         this.displayWrapper.style.overflow = "hidden"; // Ensure content doesn't spill out
         this.canvasWrapper = document.createElement("div");
-        this.canvasWrapper.style.position = "relative";
+        // Keep the unscaled Fabric bitmap out of the node's intrinsic grid size.
+        this.canvasWrapper.style.position = "absolute";
         this.displayWrapper.appendChild(this.canvasWrapper);
         this.container.appendChild(this.displayWrapper);
         this.controlPanel = document.createElement("div");
         this.controlPanel.style.position = "relative";
         this.controlPanel.style.width = "100%";
         this.controlPanel.style.flexShrink = "0";
+        this.controlPanel.style.maxHeight = "75%";
+        this.controlPanel.style.overflow = "auto";
+        this.controlPanel.style.overscrollBehavior = "contain";
         this.controlPanel.style.display = "flex";
         this.controlPanel.style.flexDirection = "column"; // Stack rows vertically
         this.controlPanel.style.gap = "4px"; // Gap between rows
@@ -284,9 +288,6 @@ class FunCanvas {
             }
         });
         this.resizeObserver.observe(this.displayWrapper);
-
-        this.updateDisplayFromNodeSize(this.node.size);
-        // Do not force render here, wait for DOM attachment in onAdded
     }
 
     async ensureReady() {
@@ -445,6 +446,7 @@ class FunCanvas {
             row.style.gap = "6px";
             row.style.alignItems = "center";
             row.style.width = "100%";
+            row.style.flexShrink = "0";
             return row;
         };
 
@@ -721,7 +723,7 @@ class FunCanvas {
     }
 
     updateScale(containerW, containerH) {
-        if (!containerW || !containerH) return;
+        if (containerW <= 10 || containerH <= 10) return;
         // Use full available space minus small padding
         const scale = Math.min(
             (containerW - 10) / this.canvasWidth, 
@@ -733,21 +735,7 @@ class FunCanvas {
         this.canvasWrapper.style.transform = `scale(${scale})`;
         this.canvasWrapper.style.transformOrigin = "center center"; 
         
-        // Update displayWidth/Height for other logic
-        this.displayWidth = Math.round(this.canvasWidth * scale);
-        this.displayHeight = Math.round(this.canvasHeight * scale);
-        
         this.node.setDirtyCanvas(true, true);
-    }
-
-    updateDisplayFromNodeSize(size) {
-        // Fallback/Initial calculation
-        const controlH = this.controlPanel ? this.controlPanel.offsetHeight : 70;
-        const availableWidth = Math.max(120, size[0] - 20);
-        const availableHeight = Math.max(120, size[1] - controlH - 20);
-        const scale = Math.min(availableWidth / this.canvasWidth, availableHeight / this.canvasHeight);
-        this.displayWidth = Math.round(this.canvasWidth * scale);
-        this.displayHeight = Math.round(this.canvasHeight * scale);
     }
 
     applyCanvasSize() {
@@ -817,11 +805,7 @@ class FunCanvas {
             img.setCoords();
         }
 
-        if (this.displayWrapper) {
-             this.updateScale(this.displayWrapper.clientWidth, this.displayWrapper.clientHeight);
-        } else {
-             this.updateDisplayFromNodeSize(this.node.size);
-        }
+        this.updateScale(this.displayWrapper.clientWidth, this.displayWrapper.clientHeight);
         this.syncCanvasMetadataToNode();
         this.canvas.requestRenderAll();
         if (!skipExport) this.exportToServer();
@@ -1013,7 +997,8 @@ class FunCanvas {
         const res = await api.fetchApi(`/funcode/canvas_payload?node_id=${encodeURIComponent(nodeId)}`);
         if (!res.ok) return;
         const data = await res.json();
-        if (data?.payload) {
+        if (data?.payload && !this.hasExportSlot) {
+            this.hasExportSlot = true;
             await this.applyCanvasData(data.payload, forceReset);
         }
     }
@@ -2001,22 +1986,20 @@ class FunCanvas {
     openTextPanel() {
         if (this.textPanel) {
             // Toggle visibility if already exists
-            this.textPanel.style.display = this.textPanel.style.display === "none" ? "flex" : "none";
+            const open = this.textPanel.style.display === "none";
+            this.textPanel.style.display = open ? "flex" : "none";
+            this.controlPanel.scrollTop = open ? this.controlPanel.scrollHeight : 0;
             return;
         }
         const panel = document.createElement("div");
-        panel.style.position = "absolute";
-        panel.style.top = "100%";
-        panel.style.left = "0";
-        panel.style.width = "100%"; // Match node width
+        panel.style.flexShrink = "0";
+        panel.style.width = "100%";
         panel.style.boxSizing = "border-box";
         panel.style.background = "#2a2a2a"; // Match context menu style
         panel.style.color = "#fff";
         panel.style.padding = "10px";
-        panel.style.zIndex = "100";
         panel.style.border = "1px solid #444";
-        panel.style.borderTop = "none";
-        panel.style.borderRadius = "0 0 8px 8px";
+        panel.style.borderRadius = "6px";
         panel.style.display = "flex";
         panel.style.flexDirection = "column";
         panel.style.gap = "8px";
@@ -2241,9 +2224,7 @@ class FunCanvas {
         const closeBtn = document.createElement("button");
         closeBtn.textContent = "Close Panel";
         closeBtn.style.marginTop = "6px";
-        closeBtn.onclick = () => {
-             this.textPanel.style.display = "none";
-        };
+        closeBtn.onclick = () => this.openTextPanel();
 
         panel.appendChild(addBtn);
         panel.appendChild(row1);
@@ -2252,9 +2233,10 @@ class FunCanvas {
         panel.appendChild(row4);
         panel.appendChild(closeBtn);
 
-        // Append to container (relative to node) instead of body
-        this.container.appendChild(panel);
+        this.controlPanel.appendChild(panel);
         this.textPanel = panel;
+        this.controlPanel.scrollTop = this.controlPanel.scrollHeight;
+        syncUI();
     }
 
     addTextLayer() {
@@ -2296,6 +2278,8 @@ class FunCanvas {
     }
 
     async exportToServer() {
+        // The server allocates its export slot only when this node first runs.
+        if (!this.hasExportSlot) return;
         const dataUrl = this.canvas.toDataURL({ format: "png" });
         const nodeId = this.node.id != null ? String(this.node.id) : null;
         if (!nodeId) return;
@@ -2443,6 +2427,7 @@ class FunCanvas {
     }
 
     dispose() {
+        document.removeEventListener("keydown", this._keydownListener, true);
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
@@ -2534,43 +2519,37 @@ app.registerExtension({
                 element.style.position = "relative";
                 element.style.width = "100%";
                 element.style.height = "100%";
+                element.style.minWidth = "0";
+                element.style.minHeight = "0";
+                element.style.overflow = "hidden";
+                element.style.contain = "size";
                 this.canvasElement = element;
-                this.canvasInstance = new FunCanvas(this);
-                this.addDOMWidget("canvas", "canvas", element);
-                this.canvasInstance.ensureReady().then(() => {
-                    element.appendChild(this.canvasInstance.container);
-                    // Use a reasonable minimum size, not tied to canvas content
-                    const minWidth = 200;
-                    const minHeight = 200;
-                    element.style.minWidth = `${minWidth}px`;
-                    element.style.minHeight = `${minHeight}px`;
-                    // Don't override computeSize to force large dimensions. 
-                    // Let ComfyUI handle resizing, or provide a minimal computeSize.
-                    // this.computeSize = () => [minWidth, minHeight]; 
-                    // If we want to set an initial size that fits the canvas, we can do it once:
-                    if (!this.size || this.size[0] < minWidth || this.size[1] < minHeight) {
-                        this.size = [
-                            Math.max(this.canvasInstance.displayWidth + 20, minWidth), 
-                            Math.max(this.canvasInstance.displayHeight + this.canvasInstance.controlHeight + 20, minHeight)
-                        ];
+                const instance = new FunCanvas(this);
+                this.canvasInstance = instance;
+                this.addDOMWidget("canvas", "canvas", element, {
+                    serialize: false,
+                    getMinHeight: () => 260,
+                });
+                instance.ensureReady().then(() => {
+                    element.appendChild(instance.container);
+                    if (this.size[0] <= 220 && this.size[1] <= 340) {
+                        this.setSize([640, 760]);
                     }
-                    this.canvasInstance.updateDisplayFromNodeSize(this.size);
-                    this.canvasInstance.applyPendingCanvasData();
-                    if (!this.canvasInstance.currentCanvasData) {
+                    instance.applyPendingCanvasData();
+                    if (!instance.currentCanvasData) {
                         // Wait for a frame to ensure Fabric canvas is properly initialized in DOM
                         requestAnimationFrame(() => {
-                             this.canvasInstance.applyBackgroundColor(false); // Apply color
-                             this.canvasInstance.canvas.requestRenderAll();   // Render visual
-                             // Also try to fetch just in case, but rely on local default
-                             this.canvasInstance.fetchAndApplyLatestData(true);
+                            if (instances.get(String(this.id)) !== instance) return;
+                            instance.applyBackgroundColor(true);
+                            instance.fetchAndApplyLatestData(true);
                         });
                     } else {
                          // If data exists, re-apply it to ensure visibility
-                         this.canvasInstance.applyCanvasData(this.canvasInstance.currentCanvasData, true);
+                         instance.applyCanvasData(instance.currentCanvasData, true);
                     }
                     this.setDirtyCanvas(true, true);
                 });
-                instances.set(String(this.id), this.canvasInstance);
+                instances.set(String(this.id), instance);
             };
             const onConfigure = nodeType.prototype.onConfigure;
             nodeType.prototype.onConfigure = function(o) {
