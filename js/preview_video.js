@@ -205,9 +205,10 @@ app.registerExtension({
         }
 
         const file = node.widgets?.find(widget => widget.name === "file");
+        const embedWorkflow = node.widgets?.find(widget => widget.name === "include_workflow_metadata");
         const autoSave = node.widgets?.find(widget => widget.name === "auto_save");
-        const videoLink = () => node.inputs?.find(input => input.name === "video")?.link;
-        const linked = () => videoLink() != null;
+        const inputLink = name => node.inputs?.find(input => input.name === name)?.link ?? null;
+        const linked = () => inputLink("video") != null;
         if (autoSave) {
             autoSave.hidden = true;
             autoSave.serializeValue = () => linked() && autoSave.value === true;
@@ -323,13 +324,16 @@ app.registerExtension({
             let activeLink;
             const syncSource = () => {
                 if (!node.graph) return;
-                const link = videoLink();
+                const link = inputLink("video");
                 const connected = link != null;
+                const sourceChanged = link !== activeLink;
                 // 换源同时移除旧播放器和按钮，不能把本地文件误当成上游结果。
-                if (link !== activeLink && (footer || media)) clearPreview();
+                if (sourceChanged && (footer || media)) clearPreview();
                 const before = node.computeSize()[1];
                 file.disabled = gallery.disabled = connected;
                 file.hidden = gallery.hidden = connected;
+                // 本地加载收起开关。若它有独立的布尔连线，留出端口行以便断线。
+                if (embedWorkflow) embedWorkflow.hidden = !connected && inputLink(embedWorkflow.name) == null;
                 if (connected) {
                     loading?.abort();
                     // 第一次排队前就能选择是否保存，无需先生成一遍。
@@ -343,12 +347,13 @@ app.registerExtension({
                 }
                 activeLink = link;
                 node.setDirtyCanvas(true, true);
-                if (!connected && (file.value || media)) previewSelection();
+                if (sourceChanged && !connected && (file.value || media)) previewSelection();
             };
             const onConnectionsChange = node.onConnectionsChange;
             node.onConnectionsChange = function (type, slot, ...args) {
                 const result = onConnectionsChange?.call(this, type, slot, ...args);
-                if (type === 1 && this.inputs?.[slot]?.name === "video") queueMicrotask(syncSource);
+                const name = this.inputs?.[slot]?.name;
+                if (type === 1 && (name === "video" || name === "include_workflow_metadata")) queueMicrotask(syncSource);
                 return result;
             };
             const initialSync = requestAnimationFrame(syncSource);

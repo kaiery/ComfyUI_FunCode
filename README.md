@@ -124,7 +124,7 @@
 - **视频尺寸**　拖动节点右下角可放大或缩小面板，视频保持原始比例。播放器下方独立显示原始宽高，如 `1920 × 1080 px`。有空间时同时显示可读取的帧率、帧数和时长，节点较窄时悬停信息栏查看完整内容。画面与播放控件都不会被信息栏遮挡。
 - **视频管理**　沿用 Load Image FunCode 的目录导航、筛选、排序、刷新、缩略图宽高和等比例缩放。视频弹窗单独保存尺寸设置。**Rename** 保留原目录和扩展名，**Delete** 经确认后将视频移入 `input/.funcode-trash/`，关闭弹窗前可用 **Undo Delete** 逐次恢复。已保存工作流中的旧路径需要手动更新。
 - **编码与兼容性**　`format` 默认输出 MP4。浏览器无法直接播放某些编码时，可选 `mp4`、`h264` 和 `re-encode` 后运行。CRF 默认为 23，越小通常画质越高。WebM 请搭配 `codec = auto`。
-- **嵌入工作流**　`embed workflow` 默认开启，遵循 ComfyUI 的 `--disable-metadata` 全局设置。安装 Video Helper Suite 后，可将含工作流的预览 MP4 拖回画布恢复。分享前可关闭该选项并重新运行，原始视频文件不会被改写。
+- **嵌入工作流**　本地加载时自动隐藏 `embed workflow`，接入上游 `VIDEO` 后恢复显示。若开关单独接了布尔值，保留对应端口。隐藏时仍按原值执行，默认开启，遵循 ComfyUI 的 `--disable-metadata` 全局设置。安装 Video Helper Suite 后，可将含工作流的预览 MP4 拖回画布恢复。分享前可在接线模式下关闭该选项并重新运行，原始视频文件不会被改写。
 
 移植自 [elgalardi/ComfyUI-PreviewVideo](https://github.com/elgalardi/ComfyUI-PreviewVideo) 1.2.3，保留 [MIT 许可](./video/LICENSE)。使用 ComfyUI 原生视频 API 和 PyAV，已在 ComfyUI 0.49.0、前端 1.61.21 验证。更新后重启 ComfyUI 并强制刷新浏览器。
 

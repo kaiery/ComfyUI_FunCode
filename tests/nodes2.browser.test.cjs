@@ -112,6 +112,7 @@ for (const vue of [false, true]) {
     await t.test("the wired video toggle works before running and survives old workflow migration", async () => {
       assert.equal(await page.evaluate(() => !!LiteGraph.registered_node_types.PreviewVideoV2FunCodeNode), false);
       await create(videoType);
+      const embed = page.locator('[data-node-type="PreviewVideoFunCodeNode"] [data-widget-name="include_workflow_metadata"]');
       const toggle = page.getByRole("button", { name: "自动保存视频" });
       const state = () => page.evaluate(async type => {
         const app = window.comfyAPI.app.app;
@@ -121,14 +122,19 @@ for (const vue of [false, true]) {
         const { output } = await app.graphToPrompt();
         return {
           visible: n.widgets.filter(w => !w.hidden).map(w => w.name),
-          height: n.size[1], inputs: output[n.id].inputs,
+          height: n.size[1], minimum: n.computeSize()[1], inputs: output[n.id].inputs,
           menu: options.filter(Boolean).map(o => o.content),
         };
       }, videoType);
+      await page.waitForFunction(() => window.comfyAPI.app.app.graph._nodes[0].widgets
+        .find(w => w.name === "include_workflow_metadata").hidden);
       const local = await state();
       assert.equal(local.inputs.auto_save, false);
+      assert.equal(local.inputs.include_workflow_metadata, true);
+      assert.equal(local.height, local.minimum);
       assert.equal(await toggle.count(), 0);
-      assert.deepEqual(local.visible, ["include_workflow_metadata", "format", "codec", "filename", "file", "Open Gallery"]);
+      assert.equal(await embed.count(), 0);
+      assert.deepEqual(local.visible, ["format", "codec", "filename", "file", "Open Gallery"]);
       await page.evaluate(() => {
         const app = window.comfyAPI.app.app;
         const n = app.graph._nodes[0];
@@ -140,13 +146,14 @@ for (const vue of [false, true]) {
       });
       await toggle.waitFor();
       const connected = await state();
-      assert.deepEqual(connected.visible, [...local.visible.slice(0, 4), "video_info"]);
-      assert.ok(connected.height < local.height);
+      assert.deepEqual(connected.visible, ["include_workflow_metadata", "format", "codec", "filename", "video_info"]);
+      assert.equal(connected.height, connected.minimum);
       assert.equal(connected.inputs.filename, "项目 A/组1/Take_01");
       assert.ok(connected.inputs.video);
       assert.ok(![...local.menu, ...connected.menu].some(item => /Auto Save Video|Save Current Video|^Save video$/i.test(item)));
       if (vue) {
         const root = page.locator('[data-node-type="PreviewVideoFunCodeNode"]');
+        await embed.waitFor();
         await root.locator('[data-widget-name="filename"]').waitFor();
         assert.equal(await root.locator('[data-widget-name="file"],[data-widget-name="Open Gallery"],[data-widget-name="auto_save"]').count(), 0);
       }
@@ -155,6 +162,7 @@ for (const vue of [false, true]) {
       assert.equal((await state()).inputs.auto_save, true);
       await page.evaluate(async type => {
         const app = window.comfyAPI.app.app;
+        app.graph._nodes[0].widgets.find(w => w.name === "include_workflow_metadata").value = false;
         const workflow = structuredClone(app.graph.serialize());
         const n = workflow.nodes.find(node => node.type === type);
         n.type = n.properties["Node name for S&R"] = "PreviewVideoV2FunCodeNode";
@@ -163,6 +171,7 @@ for (const vue of [false, true]) {
       await toggle.waitFor();
       const reopened = await state();
       assert.equal(reopened.inputs.auto_save, true);
+      assert.equal(reopened.inputs.include_workflow_metadata, false);
       assert.equal(await toggle.getAttribute("aria-pressed"), "true");
       assert.equal(reopened.inputs.filename, connected.inputs.filename);
       assert.deepEqual(reopened.visible, connected.visible);
@@ -174,7 +183,30 @@ for (const vue of [false, true]) {
       await toggle.waitFor({ state: "detached" });
       const unlinked = await state();
       assert.equal(unlinked.inputs.auto_save, false);
+      assert.equal(unlinked.inputs.include_workflow_metadata, false);
+      assert.equal(unlinked.height, local.height);
+      assert.equal(await embed.count(), 0);
       assert.deepEqual(unlinked.visible, local.visible);
+
+      // A separate Boolean connection still needs a row for its socket.
+      await page.evaluate(() => {
+        const graph = window.comfyAPI.app.app.graph;
+        const node = graph._nodes[0];
+        const flag = LiteGraph.createNode("PrimitiveBoolean");
+        graph.add(flag);
+        flag.connect(0, node, node.findInputSlot("include_workflow_metadata"));
+      });
+      const wiredFlag = await state();
+      assert.ok(Array.isArray(wiredFlag.inputs.include_workflow_metadata));
+      assert.ok(wiredFlag.minimum > local.minimum);
+      if (vue) await embed.waitFor();
+      await page.evaluate(() => {
+        const node = window.comfyAPI.app.app.graph._nodes[0];
+        node.disconnectInput(node.findInputSlot("include_workflow_metadata"));
+      });
+      const detachedFlag = await state();
+      assert.equal(detachedFlag.height, local.height);
+      assert.deepEqual(detachedFlag.visible, local.visible);
     });
 
     await t.test("video footer leaves the native resize corner usable in both directions", async () => {
