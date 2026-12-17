@@ -102,8 +102,9 @@ class PreviewVideoTests(unittest.TestCase):
         self.assertNotIn("PreviewVideoV2FunCodeNode", old.NODE_CLASS_MAPPINGS)
         self.assertTrue(any("Preview Video FunCode" in line for line in logs.output))
 
-    def test_only_final_node_is_registered_and_save_is_a_hidden_opt_in(self):
-        self.assertEqual(list(package.video.NODE_CLASS_MAPPINGS), ["PreviewVideoFunCodeNode"])
+    def test_only_final_preview_is_registered_and_save_is_a_hidden_opt_in(self):
+        self.assertEqual(list(package.video.NODE_CLASS_MAPPINGS),
+                         ["PreviewVideoFunCodeNode", "VideoCompareFunCodeNode"])
         self.assertNotIn("PreviewVideoV2FunCodeNode", package.NODE_CLASS_MAPPINGS)
         self.assertNotIn("PreviewVideoV2FunCodeNode", package.NODE_DISPLAY_NAME_MAPPINGS)
         info = node_class.GET_NODE_INFO_V1()

@@ -33,17 +33,18 @@ function selectFile(node, widget, value) {
 function syncFiles(node, oldPath, newPath) {
     const nodes = new Set([node, ...(node.graph?._nodes ?? app.graph?._nodes ?? [])]);
     for (const current of nodes) {
-        if (!["PreviewVideoFunCodeNode", "LoadVideo"].includes(current.comfyClass)) continue;
-        const file = current.widgets?.find(w => w.name === "file");
-        if (!file) continue;
-        if (Array.isArray(file.options?.values)) {
-            const values = file.options.values.filter(path => path !== oldPath);
-            if (newPath && !values.includes(newPath)) values.push(newPath);
-            file.options.values = values.sort();
-        }
-        if (oldPath && file.value === oldPath) {
-            selectFile(current, file, newPath || "");
-            if (!newPath && current.comfyClass === "LoadVideo") clearVideoPreview(current);
+        if (!["PreviewVideoFunCodeNode", "VideoCompareFunCodeNode", "LoadVideo"].includes(current.comfyClass)) continue;
+        const names = current.comfyClass === "VideoCompareFunCodeNode" ? ["file_a", "file_b"] : ["file"];
+        for (const file of current.widgets?.filter(w => names.includes(w.name)) ?? []) {
+            if (Array.isArray(file.options?.values)) {
+                const values = file.options.values.filter(path => path !== oldPath);
+                if (newPath && !values.includes(newPath)) values.push(newPath);
+                file.options.values = values.sort();
+            }
+            if (oldPath && file.value === oldPath) {
+                selectFile(current, file, newPath || "");
+                if (!newPath && current.comfyClass === "LoadVideo") clearVideoPreview(current);
+            }
         }
     }
 }

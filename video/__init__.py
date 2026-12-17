@@ -34,3 +34,16 @@ else:
                 input_mapping=[{"old_id": key, "new_id": key} for key in inputs],
                 output_mapping=[{"old_idx": 0, "new_idx": 0}],
             ))
+
+    # Preserve the existing preview and its migrations if comparison dependencies are missing.
+    try:
+        from .video_compare_node import VideoCompareFunCodeNode
+        from .compare_frames import register_compare_routes
+    except ImportError as error:
+        logging.warning("FunCode: Video Compare FunCode 未加载，请检查 ComfyUI 视频依赖 (%s)", error)
+    else:
+        compare = VideoCompareFunCodeNode.__name__
+        NODE_CLASS_MAPPINGS[compare] = VideoCompareFunCodeNode
+        NODE_DISPLAY_NAME_MAPPINGS[compare] = VideoCompareFunCodeNode.DISPLAY_NAME
+        if server is not None:
+            register_compare_routes(server.routes)
