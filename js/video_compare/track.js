@@ -57,16 +57,17 @@ export class Track {
         this.controller = new AbortController();
         const { signal } = this.controller;
         const { type, subfolder, filename } = media;
-        const path = type === "input" && subfolder ? subfolder + "/" + filename : filename;
+        const path = type !== "temp" && subfolder ? subfolder + "/" + filename : filename;
+        const label = type === "temp" ? filename : type + " / " + path;
         this.meta.textContent = "正在读取 " + filename;
-        this.meta.title = path;
+        this.meta.title = label;
         try {
-            // Keep the browser on its playable proxy. A complete, unedited input file can
+            // Keep the browser on its playable proxy. A complete, unedited gallery file can
             // still supply original frames if its stat stamp matches the execution result.
             let params = { type, filename: path };
             let info;
             if (media.frame_source) {
-                const original = { type: "input", filename: media.frame_source.filename };
+                const original = { type: media.frame_source.type ?? "input", filename: media.frame_source.filename };
                 const index = await request("index", original, signal).then(r => r.json()).catch(() => null);
                 if (signal.aborted) return;
                 if (index && index.version === media.frame_source.version) {
@@ -78,11 +79,12 @@ export class Track {
             if (signal.aborted) return;
             this.params = params;
             this.info = info;
+            this.onVersion?.(info.version);
             this.video.src = api.apiURL("/view?" + new URLSearchParams({
                 type, subfolder: subfolder || "", filename, v: info.version,
             }));
             this.meta.textContent = `${info.width} × ${info.height} · ${Number(info.fps.toFixed(3))} fps`;
-            this.meta.title = [path, this.meta.textContent, info.frames + " 帧", info.duration.toFixed(3) + " 秒",
+            this.meta.title = [label, this.meta.textContent, info.frames + " 帧", info.duration.toFixed(3) + " 秒",
                 media.encoded ? "播放使用编码预览" : "播放使用源视频流"].join(" · ");
             this.field.parentElement.hidden = false;
             this.field.max = info.frames - 1;
@@ -90,7 +92,8 @@ export class Track {
             this.status("播放");
         } catch (error) {
             if (signal.aborted) return;
-            this.meta.title = this.meta.textContent = error.message;
+            this.onVersion?.(null);
+            this.meta.title = this.meta.textContent = label + " · " + error.message;
         }
         this.update();
     }

@@ -8,8 +8,9 @@ import folder_paths
 from comfy_api.latest import InputImpl, Types, io
 from comfy_execution.graph_utils import ExecutionBlocker
 
-from ..image.input_image_files import _input_path
-from .compare_frames import COMPARE_FOLDER, file_version, tensor_sources
+from ..image.gallery_sources import fingerprint, gallery_root, resolve_file
+from ..image.input_image_files import _input_path, file_version
+from .compare_frames import COMPARE_FOLDER, tensor_sources
 from .input_video_files import VideoFileError, input_video_path, list_input_video_paths
 from .preview_video_node import _remux_preview
 
@@ -25,16 +26,17 @@ def _whole_file(video):
     return video.get_stream_source()
 
 
-def _input_reference(source):
+def _frame_reference(source):
     """Allow exact frames from a non-browser codec without exposing absolute paths."""
     if isinstance(source, (str, Path)):
-        root = folder_paths.get_input_directory()
-        try:
-            relative = Path(source).relative_to(root).as_posix()
-            checked = input_video_path(root, relative)
-            return {"filename": relative, "version": file_version(checked)}
-        except (VideoFileError, ValueError, OSError):
-            pass
+        for kind in ("input", "output"):
+            root = gallery_root(kind)
+            try:
+                relative = Path(source).relative_to(root).as_posix()
+                checked = input_video_path(root, relative)
+                return {"type": kind, "filename": relative, "version": file_version(checked)}
+            except (VideoFileError, ValueError, OSError):
+                continue
     return None
 
 
@@ -67,7 +69,7 @@ def _preview(video):
         if original:
             path = original
         else:
-            reference = _input_reference(source)
+            reference = _frame_reference(source)
             if reference:
                 media["frame_source"] = reference
             video.save_to(str(path), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264,
@@ -96,7 +98,7 @@ class VideoCompareFunCodeNode(io.ComfyNode):
                 io.Video.Input("video_a", optional=True, tooltip="参考视频。接线时优先使用此输入。"),
                 io.Video.Input("video_b", optional=True, tooltip="对比视频。接线时优先使用此输入。"),
                 *[io.Combo.Input(f"file_{side}", optional=True, socketless=True, default="", options=options.copy(),
-                                 tooltip=f"{side.upper()} 未接线时从 input 选择视频。") for side in ("a", "b")],
+                                 tooltip=f"{side.upper()} 未接线时，可从 Input 或 Output 选择视频。") for side in ("a", "b")],
             ],
             outputs=[io.Video.Output(name, display_name=name, tooltip="透传原视频，空侧不执行下游。")
                      for name in ("video_a", "video_b")],
@@ -110,7 +112,7 @@ class VideoCompareFunCodeNode(io.ComfyNode):
         for side, video, file in (("A", video_a, file_a), ("B", video_b, file_b)):
             if video is ... and file:
                 try:
-                    input_video_path(folder_paths.get_input_directory(), file)
+                    resolve_file(file, input_video_path)
                 except VideoFileError as error:
                     return f"{side} · {error}"
         return True
@@ -120,8 +122,7 @@ class VideoCompareFunCodeNode(io.ComfyNode):
         stamps = []
         for side, file in (("a", file_a), ("b", file_b)):
             if f"video_{side}" not in inputs and file:
-                stat = Path(input_video_path(folder_paths.get_input_directory(), file)).stat()
-                stamps.append((side, stat.st_mtime_ns, stat.st_size))
+                stamps.append((side, *fingerprint(file, input_video_path)))
         return tuple(stamps) or None
 
     @classmethod
@@ -134,9 +135,10 @@ class VideoCompareFunCodeNode(io.ComfyNode):
                         created[id(video)] = _preview(video)
                     item = created[id(video)][1]
                 elif file:
-                    video = InputImpl.VideoFromFile(input_video_path(folder_paths.get_input_directory(), file))
-                    folder, _, name = file.rpartition("/")
-                    item = dict(type="input", subfolder=folder, filename=name, encoded=False)
+                    kind, relative, path = resolve_file(file, input_video_path)
+                    video = InputImpl.VideoFromFile(path)
+                    folder, _, name = relative.rpartition("/")
+                    item = dict(type=kind, subfolder=folder, filename=name, encoded=False)
                 else:
                     outputs.append(ExecutionBlocker(None))
                     continue

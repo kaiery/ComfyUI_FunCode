@@ -18,7 +18,7 @@ test("Preview Video FunCode: gallery, immediate preview and native output", { sk
     const samples = Array.from({ length: 10000 }, (_, i) => `sample-${i}.mp4`);
     const nested = "视频/片段 #1.mp4";
     const mediaInfo = { width: 1080, height: 1920, frames: 120, fps: 24, duration: 5 };
-    const scripts = ["preview_video.js", "preview_video_gallery.js", "preview_image_grid.js"];
+    const scripts = ["preview_video.js", "preview_video_gallery.js", "preview_image_grid.js", "gallery_sources.js"];
     await page.route("**/*", async route => {
         const url = new URL(route.request().url());
         const script = body => route.fulfill({ contentType: "text/javascript", body });

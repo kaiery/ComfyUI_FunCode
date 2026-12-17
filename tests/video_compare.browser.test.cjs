@@ -118,6 +118,8 @@ for (const vue of [false, true]) {
         assert.equal(await page.locator('[data-node-type="' + type + '"]').count() > 0, vue);
         await t.test("gallery, single source and workflow reopen", async () => {
             await page.evaluate(() => compareNode().widgets.find(w => w.name === "Open Gallery A").callback());
+            await page.locator('.funcode-video-gallery [data-source="recent"][aria-pressed="true"]').waitFor();
+            await page.locator('.funcode-video-gallery [data-source="input"]').click();
             await page.locator('.funcode-gallery-card[data-filename="A.mp4"]').click();
             await inside("#info-a .quality").getByText("源视频帧", { exact: true }).waitFor();
             assert.deepEqual((await state()).visible, [true, false]);

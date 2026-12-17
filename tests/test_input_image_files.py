@@ -211,7 +211,8 @@ class GalleryRouteTests(unittest.IsolatedAsyncioTestCase):
         dependencies = {
             "gallery_route_test": package,
             "server": server,
-            "folder_paths": types.SimpleNamespace(get_input_directory=lambda: str(self.root)),
+            "folder_paths": types.SimpleNamespace(get_input_directory=lambda: str(self.root),
+                                                 get_output_directory=lambda: str(self.root / "output")),
             "torch": types.ModuleType("torch"),
             "numpy": types.ModuleType("numpy"),
             "PIL": types.SimpleNamespace(Image=object(), ImageOps=object()),
@@ -252,6 +253,24 @@ class GalleryRouteTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/funcode/input_image/rename", json={"filename": "original.png", "new_name": "existing.png"})
         self.assertEqual(response.status, 409)
         self.assertEqual(self.source.read_bytes(), b"image-content")
+
+    async def test_output_and_recent_are_read_only_even_with_input_namesakes(self):
+        output = self.root / "output"
+        output.mkdir()
+        (output / "original.png").write_bytes(b"render")
+        (output / "clip.mp4").touch()
+        for kind in ("output", "recent"):
+            listing = await self.client.get("/funcode/input_images", params={"type": kind})
+            data = await listing.json()
+            self.assertEqual(data["type"], kind)
+            self.assertEqual(data["files"], ["original.png"])
+            for action in ("rename", "delete", "restore"):
+                response = await self.client.post("/funcode/input_image/" + action,
+                    json={"filename": "original.png", "type": kind, "new_name": "altered.png"})
+                self.assertEqual(response.status, 403)
+        self.assertEqual(self.source.read_bytes(), b"image-content")
+        self.assertEqual((output / "original.png").read_bytes(), b"render")
+        self.assertEqual((await self.client.get("/funcode/input_images?type=temp")).status, 400)
         response = await self.client.post("/funcode/input_image/delete", data="broken-json", headers={"Content-Type": "application/json"})
         self.assertEqual(response.status, 400)
 
@@ -265,7 +284,7 @@ class GalleryRouteTests(unittest.IsolatedAsyncioTestCase):
         nested = await self.client.get("/funcode/input_images", params={"directory": "album/child"})
         self.assertEqual(nested.status, 200)
         self.assertEqual((await nested.json())["files"], ["album/child/original.png"])
-        self.assertEqual(self.module.LoadImageFunCodeNode.INPUT_TYPES()["required"]["image"][0], ["album/child/original.png", "original.png"])
+        self.assertEqual(self.module.LoadImageFunCodeNode.INPUT_TYPES()["required"]["image"][0], ["", "album/child/original.png", "original.png"])
         renamed = await self.client.post("/funcode/input_image/rename", json={"filename": "album/child/original.png", "new_name": "renamed.png"})
         self.assertEqual((await renamed.json())["filename"], "album/child/renamed.png")
         deleted = await self.client.post("/funcode/input_image/delete", json={"filename": "album/child/renamed.png"})

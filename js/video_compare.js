@@ -1,16 +1,11 @@
 import { app } from "../../scripts/app.js";
 import { openVideoGallery } from "./preview_video_gallery.js";
+import { keepGalleryFiles, mediaFile as localMedia, rememberVersion } from "./gallery_sources.js";
 import { ComparePlayer } from "./video_compare/player.js";
 
 const TYPE = "VideoCompareFunCodeNode";
 const sides = ["a", "b"];
 const RESIZE_CORNER = 16;
-
-function localMedia(path) {
-    if (!path) return null;
-    const slash = path.lastIndexOf("/");
-    return { type: "input", subfolder: path.slice(0, Math.max(0, slash)), filename: path.slice(slash + 1) };
-}
 
 app.registerExtension({
     name: "FunCode." + TYPE,
@@ -20,6 +15,10 @@ app.registerExtension({
         const link = side => node.inputs?.find(input => input.name === "video_" + side)?.link ?? null;
         const slots = sides.map(side => {
             const file = node.widgets.find(w => w.name === "file_" + side);
+            const track = player.tracks.find(t => t.side === side);
+            track.onVersion = version => {
+                if (link(side) == null) rememberVersion(file, version);
+            };
             const gallery = node.addWidget("button", "Open Gallery " + side.toUpperCase(), null, () => {
                 if (link(side) == null) openVideoGallery(node, file);
             }, { serialize: false });
@@ -32,6 +31,7 @@ app.registerExtension({
             };
             return { side, file, gallery };
         });
+        keepGalleryFiles(node, slots.map(slot => slot.file));
         const widget = node.addDOMWidget("compare", "funcode_video_compare", player.view.host, {
             serialize: false, hideOnZoom: false, margin: 0,
             getMinHeight: () => 265,
@@ -80,7 +80,7 @@ app.registerExtension({
                 const media = output?.compare_videos?.find(item => item.side === side);
                 if (link(side) != null) {
                     player.setSource(side, media?.type === "temp" ? media : null, true);
-                } else if (media?.type === "input") {
+                } else if (media?.type === "input" || media?.type === "output") {
                     player.setSource(side, localMedia(file.value));
                 }
             }

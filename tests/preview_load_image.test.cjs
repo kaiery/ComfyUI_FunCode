@@ -152,6 +152,7 @@ async function openGallery(options = {}) {
       disconnect() { this.disconnected = true; }
     },
     AbortController,
+    URLSearchParams,
     window: { prompt: () => dialogs.prompt, confirm: () => dialogs.confirm },
     requestAnimationFrame: callback => setImmediate(callback),
     cancelAnimationFrame: clearImmediate,
@@ -161,6 +162,8 @@ async function openGallery(options = {}) {
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/preview_image_grid.js"), "utf8")
     .replace("export class VirtualImageGrid", "class VirtualImageGrid"), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/gallery_sources.js"), "utf8")
+    .replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, ""), context);
   vm.runInContext(source, context);
   await extension.nodeCreated(node);
   open();

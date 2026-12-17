@@ -3,6 +3,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { applyTextReplacements } from "../../scripts/utils.js";
 import { clearVideoPreview, openVideoGallery } from "./preview_video_gallery.js";
+import { keepGalleryFiles, mediaFile, mediaPath, rememberVersion } from "./gallery_sources.js";
 
 const NODE_TYPE = "PreviewVideoFunCodeNode";
 const INFO_HEIGHT = 22;
@@ -284,34 +285,36 @@ app.registerExtension({
         async function previewSelection() {
             loading?.abort();
             if (!node.graph || linked()) return;
-            const path = file.value;
-            if (!path) return clearPreview();
+            const value = file.value;
+            const input = mediaFile(value);
+            if (!input) return clearPreview();
+            const path = mediaPath(input);
             loading = new AbortController();
             const { signal } = loading;
             try {
-                const response = await api.fetchApi(`/funcode/input_video/info?filename=${encodeURIComponent(path)}`, {
+                const params = new URLSearchParams({ type: input.type, filename: path });
+                const response = await api.fetchApi(`/funcode/input_video/info?${params}`, {
                     signal, cache: "no-store",
                 });
                 const info = await response.json();
-                if (signal.aborted || !node.graph || linked() || file.value !== path) return;
+                if (signal.aborted || !node.graph || linked() || file.value !== value) return;
                 if (!response.ok) throw new Error(info.error || "Cannot read video information.");
-                const index = path.lastIndexOf("/");
-                const input = {
-                    type: "input", filename: path.slice(index + 1),
-                    subfolder: index < 0 ? "" : path.slice(0, index),
-                };
-                // 复用 ComfyUI 自带播放器，选片时直接读取 input，不排队、不导出。
+                if ((info.type ?? "input") !== input.type) throw new Error("请更新 ComfyUI 后端。");
+                rememberVersion(file, info.version);
+                // A fresh output object also invalidates the native player's URL cache.
                 app.nodeOutputs[node.id] = { images: [input], animated: [true] };
                 showInfo(input, info);
             } catch (error) {
                 if (signal.aborted) return;
+                rememberVersion(file, null);
                 clearPreview();
                 app.extensionManager?.toast?.add({
-                    severity: "warn", summary: node.title, detail: error.message, life: 4000,
+                    severity: "warn", summary: node.title, detail: `${input.type} / ${path} · ${error.message}`, life: 6000,
                 });
             }
         }
         if (file) {
+            keepGalleryFiles(node, [file]);
             const gallery = node.addWidget("button", "Open Gallery", null,
                 () => { if (!linked()) openVideoGallery(node, file); }, { serialize: false });
             gallery.serialize = false;
@@ -391,7 +394,8 @@ app.registerExtension({
             const result = getExtraMenuOptions?.apply(this, arguments);
             const selected = media;
             if (selected?.filename) {
-                const content = selected.type === "input" ? "Download original video" : "Download video";
+                const local = selected.type === "input" || (selected.type === "output" && !linked());
+                const content = local ? "Download original video" : "Download video";
                 options.unshift({ content, callback: () => downloadVideo(selected) });
             }
             return result;

@@ -1,4 +1,4 @@
-"""Video-only operations under ComfyUI/input. Reuse the image gallery's path guards."""
+"""Checked video reads for both roots and recoverable operations under Input."""
 
 import datetime
 import json
@@ -17,6 +17,7 @@ from ..image.input_image_files import (
     _plain_child,
     _trash_root,
     _validate_component,
+    list_media_directory,
 )
 
 
@@ -43,34 +44,7 @@ def input_video_path(input_dir, filename):
 
 
 def list_input_videos(input_dir, directory=""):
-    _, path = _input_path(input_dir, directory, allow_root=True)
-    if not os.path.isdir(path):
-        raise VideoFileError("The directory no longer exists. Return to its parent.", 404)
-    directories, mtimes = [], {}
-    with os.scandir(path) as entries:
-        for entry in entries:
-            try:
-                is_dir = entry.is_dir(follow_symlinks=False)
-                if is_dir:
-                    _validate_component(entry.name)
-                elif entry.is_file(follow_symlinks=False):
-                    if os.path.splitext(entry.name)[1].lower() not in VIDEO_EXTENSIONS:
-                        continue
-                    _video_name(entry.name)
-                else:
-                    continue
-                _plain_child(path, entry.name)
-                relative = f"{directory}/{entry.name}" if directory else entry.name
-                if is_dir:
-                    directories.append(relative)
-                else:
-                    mtimes[relative] = entry.stat(follow_symlinks=False).st_mtime
-            except (VideoFileError, OSError):
-                continue
-    return {
-        "directory": directory, "directories": sorted(directories),
-        "files": sorted(mtimes), "mtimes": mtimes, "extensions": sorted(VIDEO_EXTENSIONS),
-    }
+    return {**list_media_directory(input_dir, directory, VIDEO_EXTENSIONS), "extensions": sorted(VIDEO_EXTENSIONS)}
 
 
 def list_input_video_paths(input_dir):

@@ -45,6 +45,8 @@ pip-delete-this-directory.txt
 !/tests/test_preview_video.py
 !/tests/preview_video.browser.test.cjs
 !/tests/test_video_compare.py
+!/tests/test_gallery_sources.py
+!/tests/gallery_sources.browser.test.cjs
 !/tests/video_compare.test.cjs
 !/tests/video_compare.browser.test.cjs
 !/tests/nodes2.browser.test.cjs

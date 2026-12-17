@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import re
 import weakref
 from array import array
@@ -16,6 +15,8 @@ import folder_paths
 from aiohttp import web
 from PIL import Image
 
+from ..image.gallery_sources import gallery_root
+from ..image.input_image_files import file_version
 from .input_video_files import VideoFileError, input_video_path
 
 COMPARE_FOLDER = "funcode_video_compare"
@@ -23,8 +24,8 @@ tensor_sources = weakref.WeakValueDictionary()
 
 
 def _path(kind, filename):
-    if kind == "input":
-        return input_video_path(folder_paths.get_input_directory(), filename)
+    if kind in ("input", "output"):
+        return input_video_path(gallery_root(kind), filename)
     if kind == "temp" and re.fullmatch(r"[0-9a-f]{32}\.(mp4|webm)", filename or ""):
         return input_video_path(folder_paths.get_temp_directory(), f"{COMPARE_FOLDER}/{filename}")
     raise VideoFileError("无效的对比视频来源。")
@@ -129,11 +130,6 @@ def _decode(path, index, number):
             if i == number:
                 return _to_image(frame)
     raise VideoFileError("无法定位该帧。", 422)
-
-
-def file_version(path):
-    stat = os.stat(path)
-    return f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
 
 
 def _request(query, frame=False):

@@ -1,6 +1,63 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { VirtualImageGrid } from "./preview_image_grid.js";
+import { GalleryBrowser, keepGalleryFiles, mediaFile, mediaPath, parentOf, rememberFile, rememberVersion } from "./gallery_sources.js";
+
+function clearImagePreview(node) {
+    // Nodes 2.0 renders cached output even after the widget is empty.
+    delete app.nodeOutputs?.[node.id];
+    node.images = undefined;
+    node.imgs = [];
+    node.imageIndex = null;
+    node.setDirtyCanvas?.(true, true);
+}
+
+function trackImage(node, widget) {
+    keepGalleryFiles(node, [widget]);
+    let request;
+    async function verify() {
+        request?.abort();
+        const value = widget.value;
+        const media = mediaFile(value);
+        if (!node.graph || !media) return;
+        const path = mediaPath(media);
+        request = new AbortController();
+        const { signal } = request;
+        try {
+            const params = new URLSearchParams({ type: media.type, filename: path });
+            const response = await api.fetchApi("/funcode/input_image/info?" + params, { cache: "no-store", signal });
+            const info = await response.json();
+            if (!response.ok || info.type !== media.type) throw new Error(info.error || "图片来源不匹配。");
+            if (!signal.aborted && widget.value === value) rememberVersion(widget, info.version);
+        } catch (error) {
+            if (signal.aborted || !node.graph || widget.value !== value) return;
+            rememberVersion(widget, null);
+            clearImagePreview(node);
+            app.extensionManager?.toast?.add({
+                severity: "warn", summary: node.title,
+                detail: media.type + " / " + path + " · " + error.message, life: 6000,
+            });
+        }
+    }
+    // Let the built-in upload widget set the annotated preview in both renderers.
+    const callback = widget.callback;
+    widget.callback = function () {
+        if (widget.value === "") {
+            request?.abort();
+            return clearImagePreview(node);
+        }
+        const result = callback?.apply(this, arguments);
+        verify();
+        return result;
+    };
+    const initial = requestAnimationFrame(verify);
+    const removed = node.onRemoved;
+    node.onRemoved = function () {
+        cancelAnimationFrame(initial);
+        request?.abort();
+        return removed?.apply(this, arguments);
+    };
+}
 
 app.registerExtension({
     name: "FunCode.LoadImageFunCodeNode",
@@ -11,18 +68,17 @@ app.registerExtension({
         const imageWidget = node.widgets.find(w => w.name === "image");
         if (!imageWidget) return;
 
-        // 添加打开预览面板按钮
-        const btn = node.addWidget("button", "🖼️ Open Gallery", null, () => {
+        trackImage(node, imageWidget);
+        node.addWidget("button", "🖼️ Open Gallery", null, () => {
             showGallery(imageWidget, node);
         });
     },
-    async beforeRegisterNodeDef(nodeType, nodeData, app) {
-    }
 });
 
 function showGallery(widget, node) {
     // 遮罩层
     const overlay = document.createElement("div");
+    overlay.className = "funcode-image-gallery";
     Object.assign(overlay.style, {
         position: "fixed",
         top: "0",
@@ -204,7 +260,7 @@ function showGallery(widget, node) {
 
     const refreshBtn = document.createElement("button");
     refreshBtn.textContent = "Refresh";
-    refreshBtn.title = "Reload input images and modification times";
+    refreshBtn.title = "Reload images and modification times";
     Object.assign(refreshBtn.style, {
         padding: "6px 12px",
         cursor: "pointer",
@@ -264,7 +320,7 @@ function showGallery(widget, node) {
     header.appendChild(closeBtn);
     const navigation = document.createElement("nav");
     navigation.className = "funcode-gallery-navigation";
-    navigation.setAttribute("aria-label", "Input directory navigation");
+    navigation.setAttribute("aria-label", "Image directory navigation");
     Object.assign(navigation.style, { flexBasis: "100%", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" });
     const upBtn = document.createElement("button");
     upBtn.textContent = "Up";
@@ -297,47 +353,31 @@ function showGallery(widget, node) {
     const container = document.createElement("div");
     container.className = "funcode-gallery-viewport";
 
-    // 预览列表与支持的格式
-    const directoryOf = path => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-    const images = widget.options.values || [];
-    let currentDirectory = "";
-    let originalImages = images.filter(filename => directoryOf(filename) === "");
-    let directories = [];
-    const supportedExtensions = ['.png', '.jpg', '.jpeg', '.bmp', '.webp', '.tiff', '.gif'];
-
-    let sortMode = "mtime_desc";
-    let filterText = "";
-    let mtimeCache = Object.create(null);
-    let imageVersion = Date.now();
-    let refreshVersion = 0;
+    let browser;
     let closed = false;
     let operationPending = false;
     const deletedImages = [];
-    const requestController = new AbortController();
-
-    // 通过 /view 请求缩略图尺寸
-    const buildImageUrl = (filename, width, height) => {
-        const sizeParams = width && height ? `&width=${encodeURIComponent(width)}&height=${encodeURIComponent(height)}` : "";
-        const basename = filename.slice(filename.lastIndexOf("/") + 1);
-        const subfolder = directoryOf(filename);
-        return api.apiURL(`/view?filename=${encodeURIComponent(basename)}&subfolder=${encodeURIComponent(subfolder)}&type=input${sizeParams}&v=${encodeURIComponent(imageVersion)}`);
-    };
-
-    // 虚拟网格按需创建卡片；滚动时复用仍然可见的卡片。
     const grid = new VirtualImageGrid(container, {
         getState: () => ({
-            width: previewWidth, height: previewHeight, selected: widget.value,
+            width: previewWidth, height: previewHeight, ...browser?.state(),
             busy: operationPending || refreshBtn.disabled
         }),
-        getImageUrl: buildImageUrl,
-        onSelect: (filename) => {
-            widget.value = filename;
-            if (widget.callback) widget.callback(filename);
+        getImageUrl: (path, width, height) => api.apiURL("/view?" + new URLSearchParams({
+            type: browser.type, filename: path.slice(path.lastIndexOf("/") + 1), subfolder: parentOf(path),
+            width, height, v: browser.list.versions[path] ?? browser.version,
+        })),
+        onSelect: path => {
+            const value = browser.value(path);
+            const previous = widget.value;
+            rememberFile(widget, value);
+            widget.value = value;
+            widget.callback?.(value);
+            node.onWidgetChanged?.(widget.name, value, previous, widget);
             node.setDirtyCanvas(true, true);
             cleanup();
         },
         onAction: (action, filename) => { runFileAction(action, filename); },
-        onOpenDirectory: directory => { reloadImages(directory, false); }
+        onOpenDirectory: directory => browser.enter(directory)
     });
     overlay.appendChild(container);
 
@@ -390,46 +430,11 @@ function showGallery(widget, node) {
         updatePreviewSize(w, h);
     });
 
-    const getFiltered = () => {
-        const q = (filterText || "").trim().toLowerCase();
-        if (!q) return originalImages.slice();
-        return originalImages.filter(n => n.slice(n.lastIndexOf("/") + 1).toLowerCase().includes(q));
-    };
-
-    const sortFiles = (list) => {
-        if (sortMode === "ascii_asc") {
-            return list.sort((a, b) => String(a).localeCompare(String(b)));
-        }
-        if (sortMode === "ascii_desc") {
-            return list.sort((a, b) => String(b).localeCompare(String(a)));
-        }
-        if (sortMode === "mtime_asc") {
-            return list.sort((a, b) => (mtimeCache[a] || 0) - (mtimeCache[b] || 0));
-        }
-        if (sortMode === "mtime_desc") {
-            return list.sort((a, b) => (mtimeCache[b] || 0) - (mtimeCache[a] || 0));
-        }
-        return list;
-    };
-
-    const refreshGallery = (options) => {
-        if (closed) return;
-        const list = sortFiles(getFiltered()).filter(filename =>
-            supportedExtensions.some(ext => filename.toLowerCase().endsWith(ext)));
-        const query = filterText.trim().toLowerCase();
-        const folders = directories.filter(path => path.slice(path.lastIndexOf("/") + 1).toLowerCase().includes(query));
-        grid.setFiles([...folders.map(path => `${path}/`), ...list], options);
-    };
-
-    const updateDirectoryOptions = () => {
-        const values = Array.isArray(widget.options.values) ? widget.options.values : [];
-        widget.options.values = [...new Set([
-            ...values.filter(path => directoryOf(path) !== currentDirectory), ...originalImages
-        ])].sort();
-    };
-
     const renderNavigation = () => {
         breadcrumbs.innerHTML = "";
+        upBtn.hidden = browser.recent;
+        if (browser.recent) return;
+        const currentDirectory = browser.list.directory;
         const parts = currentDirectory ? currentDirectory.split("/") : [];
         for (let index = 0; index <= parts.length; index++) {
             if (index) {
@@ -439,12 +444,12 @@ function showGallery(widget, node) {
             }
             const button = document.createElement("button");
             const path = parts.slice(0, index).join("/");
-            button.textContent = index ? parts[index - 1] : "input";
-            button.title = path || "input";
+            button.textContent = index ? parts[index - 1] : browser.type;
+            button.title = path || browser.type;
             button.dataset.directory = path;
             button.style.cssText = refreshBtn.style.cssText;
             if (index === parts.length) button.setAttribute("aria-current", "location");
-            button.onclick = () => reloadImages(path, false);
+            button.onclick = () => browser.enter(path);
             breadcrumbs.appendChild(button);
         }
         upBtn.disabled = !currentDirectory || refreshBtn.disabled;
@@ -453,8 +458,9 @@ function showGallery(widget, node) {
     const setBusy = (busy) => {
         refreshBtn.disabled = busy;
         undoBtn.disabled = busy;
-        upBtn.disabled = busy || !currentDirectory;
-        Array.from(breadcrumbs.children).forEach(button => { if (button.tagName.toLowerCase() === "button") button.disabled = busy; });
+        refreshBtn.textContent = busy ? "Refreshing…" : "Refresh";
+        renderNavigation();
+        updateUndoButton();
         grid.setBusy(busy);
     };
 
@@ -476,11 +482,7 @@ function showGallery(widget, node) {
                     try { image.callback(newName); }
                     catch (error) { console.warn("FunCode gallery: image preview callback failed", error); }
                 } else if (!newName) {
-                    // Nodes 2.0 renders the cached output, even after the widget is empty.
-                    delete app.nodeOutputs?.[current.id];
-                    current.images = undefined;
-                    current.imgs = [];
-                    current.imageIndex = null;
+                    clearImagePreview(current);
                 }
             }
             current.setDirtyCanvas?.(true, true);
@@ -488,12 +490,14 @@ function showGallery(widget, node) {
     };
 
     const updateUndoButton = () => {
-        undoBtn.hidden = deletedImages.length === 0;
+        undoBtn.hidden = browser.readOnly || deletedImages.length === 0;
         undoBtn.title = deletedImages.length ? `Restore: ${deletedImages[deletedImages.length - 1].filename}` : "";
     };
 
     const runFileAction = async (action, filename) => {
-        if (closed || operationPending || refreshBtn.disabled) return;
+        if (closed || operationPending || refreshBtn.disabled || browser.readOnly) return;
+        const { list } = browser;
+        const mtimeCache = list.mtimes;
         let payload;
         if (action === "rename") {
             const basename = filename.slice(filename.lastIndexOf("/") + 1);
@@ -514,7 +518,7 @@ function showGallery(widget, node) {
         }
 
         operationPending = true;
-        setBusy(true);
+        browser.lock(true);
         showStatus("Updating image file…");
         try {
             // Do not abort a mutation on close: the server may already have committed it.
@@ -529,30 +533,31 @@ function showGallery(widget, node) {
             }
             let message;
             if (action === "rename") {
-                originalImages = originalImages.map(name => name === filename ? data.filename : name).sort();
+                list.files = list.files.map(name => name === filename ? data.filename : name).sort();
                 mtimeCache[data.filename] = data.mtime ?? mtimeCache[filename] ?? 0;
                 delete mtimeCache[filename];
                 syncImageWidgets(filename, data.filename);
                 message = `Renamed to "${data.filename}". Saved workflows using the old name must be updated.`;
             } else if (action === "delete") {
-                originalImages = originalImages.filter(name => name !== filename);
+                list.files = list.files.filter(name => name !== filename);
                 delete mtimeCache[filename];
                 deletedImages.push({ filename, token: data.token });
                 syncImageWidgets(filename, null);
                 message = `Moved "${filename}" to input/.funcode-trash. Use Undo Delete to restore. Select another image if needed.`;
             } else {
                 deletedImages.pop();
-                if (directoryOf(data.filename) === currentDirectory) {
-                    originalImages = [...new Set([...originalImages, data.filename])].sort();
+                if (parentOf(data.filename) === list.directory) {
+                    list.files = [...new Set([...list.files, data.filename])].sort();
                     mtimeCache[data.filename] = data.mtime ?? 0;
                 }
                 syncImageWidgets(null, data.filename);
                 message = `Restored "${data.filename}".`;
             }
             if (!closed) {
-                updateDirectoryOptions();
-                updateUndoButton();
-                refreshGallery({ renamedFrom: action === "rename" ? filename : null, renamedTo: data.filename });
+                delete list.versions[filename];
+                browser.version++;
+                browser.updateOptions();
+                browser.showFiles({ renamedFrom: action === "rename" ? filename : null, renamedTo: data.filename });
                 showStatus(message);
             }
         } catch (error) {
@@ -560,94 +565,25 @@ function showGallery(widget, node) {
             if (!closed) showStatus(error.message || "File operation failed. Click Refresh to retry.");
         } finally {
             operationPending = false;
-            if (!closed) setBusy(false);
+            if (!closed) browser.lock(false);
         }
     };
 
     undoBtn.onclick = () => runFileAction("restore");
 
-    // 每次只读取当前目录的一层，同时获取修改时间，不递归扫描整个 input。
-    const reloadImages = async (directory = currentDirectory, preservePosition = true) => {
-        if (closed || refreshBtn.disabled) return;
-        setBusy(true);
-        refreshBtn.textContent = "Refreshing…";
-        showStatus("Loading input images…");
-        try {
-            const res = await api.fetchApi(`/funcode/input_images?directory=${encodeURIComponent(directory)}`, {
-                cache: "no-store",
-                signal: requestController.signal
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data?.error || `Image list request failed (${res.status})`);
-            if (closed) return;
-            const filenames = data?.files;
-            const isChild = name => typeof name === "string" && name && !name.endsWith("/") && directoryOf(name) === directory;
-            if (data?.directory !== directory || !Array.isArray(filenames) || !filenames.every(isChild) ||
-                !Array.isArray(data.directories) || !data.directories.every(isChild)) {
-                throw new Error("Invalid image list response");
-            }
-
-            const mtimes = Object.create(null);
-            let warning = "";
-            if (data.mtimes && typeof data.mtimes === "object" && !Array.isArray(data.mtimes)) {
-                for (const name of filenames) {
-                    if (Number.isFinite(data.mtimes[name])) mtimes[name] = data.mtimes[name];
-                }
-            } else {
-                warning = "Images refreshed, but modification times could not be loaded. Click Refresh to retry.";
-            }
-            if (closed) return;
-            if (directory !== currentDirectory) {
-                filterText = "";
-                filterInput.value = "";
-                if (filterTimer) clearTimeout(filterTimer);
-            }
-            currentDirectory = directory;
-            directories = data.directories.slice().sort((a, b) => a.localeCompare(b));
-            originalImages = filenames.slice();
-            updateDirectoryOptions();
-            mtimeCache = mtimes;
-            imageVersion = `${Date.now()}-${++refreshVersion}`;
-            renderNavigation();
-            refreshGallery({ preservePosition });
-            showStatus(warning || (filenames.length || directories.length ? "" : "No images or folders in this directory."));
-        } catch (error) {
-            if (closed || requestController.signal.aborted) return;
-            console.error("FunCode gallery: failed to refresh images", error);
-            showStatus(`Could not refresh images. ${error.message || "Check the ComfyUI connection and retry."}`);
-        } finally {
-            if (!closed) {
-                setBusy(false);
-                refreshBtn.textContent = "Refresh";
-            }
-        }
-    };
-
-    refreshBtn.onclick = () => reloadImages();
-    upBtn.onclick = () => reloadImages(directoryOf(currentDirectory), false);
-
-    sortSelect.addEventListener("change", (e) => {
-        sortMode = e.target.value || "mtime_desc";
-        refreshGallery({ preservePosition: false });
+    browser = new GalleryBrowser({
+        widget, kind: "images", role: "image", navigation, grid,
+        filter: filterInput, sort: sortSelect, status: showStatus, busy: setBusy,
     });
-
-    let filterTimer = null;
-    filterInput.addEventListener("input", (e) => {
-        filterText = e.target.value || "";
-        if (filterTimer) clearTimeout(filterTimer);
-        filterTimer = setTimeout(() => {
-            refreshGallery({ preservePosition: false });
-        }, 120);
-    });
+    refreshBtn.onclick = () => browser.load();
+    upBtn.onclick = () => browser.enter(parentOf(browser.list.directory));
 
     // 清理事件、请求、动画帧和尺寸观察器。
     const cleanup = () => {
         closed = true;
-        requestController.abort();
-        if (filterTimer) clearTimeout(filterTimer);
+        browser.dispose();
         if (document.body.contains(overlay)) document.body.removeChild(overlay);
         document.removeEventListener("keydown", escListener);
-        grid.dispose();
     };
 
     closeBtn.onclick = cleanup;
@@ -662,10 +598,14 @@ function showGallery(widget, node) {
     renderNavigation();
     updatePreviewSize(previewWidth, previewHeight);
 
-    refreshGallery();
-
+    if (!browser.readOnly) {
+        const values = widget.options.values ?? [];
+        browser.list.files = values.filter(name => name && !name.endsWith(" [output]") &&
+            parentOf(name) === browser.list.directory);
+        browser.showFiles();
+    }
     document.body.appendChild(overlay);
-    reloadImages();
+    browser.open();
     requestAnimationFrame(() => {
         if (document.body.contains(overlay)) {
             filterInput.focus({ preventScroll: true });

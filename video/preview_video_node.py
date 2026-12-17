@@ -10,6 +10,7 @@ import folder_paths
 from comfy.cli_args import args
 from comfy_api.latest import Input, InputImpl, Types, io, ui
 
+from ..image.gallery_sources import fingerprint, resolve_file
 from ..image.input_image_files import _input_path, _validate_component
 from .input_video_files import VideoFileError, input_video_path, list_input_video_paths
 
@@ -129,7 +130,7 @@ class PreviewVideoFunCodeNode(io.ComfyNode):
                 io.Combo.Input(
                     "file", optional=True, default="", socketless=True,
                     options=["", *list_input_video_paths(folder_paths.get_input_directory())],
-                    tooltip="未连接 VIDEO 时，从 input 选择视频。Open Gallery 可浏览子目录。",
+                    tooltip="未连接 VIDEO 时，可在 Open Gallery 中选择 Input 或 Output 视频。",
                 ),
                 io.Boolean.Input(
                     "include_workflow_metadata", display_name="embed workflow", default=True,
@@ -165,8 +166,7 @@ class PreviewVideoFunCodeNode(io.ComfyNode):
         # 缓存检查阶段，连线的输入会以 None 传入，仍优先使用上游。
         if "video" in inputs or not file:
             return None
-        stat = Path(input_video_path(folder_paths.get_input_directory(), file)).stat()
-        return stat.st_mtime_ns, stat.st_size
+        return fingerprint(file, input_video_path)
 
     @classmethod
     def validate_inputs(cls, video=..., file=""):
@@ -175,7 +175,7 @@ class PreviewVideoFunCodeNode(io.ComfyNode):
         if not file:
             return "请连接 VIDEO，或点击 Open Gallery 选择视频。"
         try:
-            input_video_path(folder_paths.get_input_directory(), file)
+            resolve_file(file, input_video_path)
         except VideoFileError as error:
             return str(error)
         return True
@@ -196,7 +196,8 @@ class PreviewVideoFunCodeNode(io.ComfyNode):
         if video is None:
             if not file:
                 raise ValueError("请连接 VIDEO，或点击 Open Gallery 选择视频。")
-            video = InputImpl.VideoFromFile(input_video_path(folder_paths.get_input_directory(), file))
+            _, _, path = resolve_file(file, input_video_path)
+            video = InputImpl.VideoFromFile(path)
         container = Types.VideoContainer("mp4" if format == "auto" else format)
         codec = codec or {"codec": "auto"}
         codec_name = codec["codec"]

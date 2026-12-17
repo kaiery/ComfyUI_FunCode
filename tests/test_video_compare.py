@@ -124,12 +124,13 @@ class CompareTests(unittest.TestCase):
         self.assertNotIn("frame_source", item)
         self.assertEqual(frames._request(item)["frames"], 12)
 
-    def test_browser_proxy_keeps_validated_input_reference_only(self):
+    def test_browser_proxy_keeps_validated_gallery_reference_only(self):
+        self.enterContext(patch.object(folder_paths, "get_output_directory", return_value=str(self.root / "output")))
         path = self.input / "lossless.mkv"
         write_clip(path, range(10), codec="ffv1")
         media, = node.execute(video_b=InputImpl.VideoFromFile(str(path))).ui["compare_videos"]
         self.assertTrue(media["encoded"])
-        self.assertEqual(media["frame_source"], dict(filename=path.name, version=frames.file_version(path)))
+        self.assertEqual(media["frame_source"], dict(type="input", filename=path.name, version=frames.file_version(path)))
         self.assertEqual(frames._request(media)["frames"], 10)
         external = self.root / "external.mkv"
         external.write_bytes(path.read_bytes())
@@ -221,7 +222,9 @@ class CompareRouteTests(unittest.IsolatedAsyncioTestCase):
         await self.get("frame", 409, frame="1", **query)
 
     async def test_restrict_sources(self):
-        for kind, path in (("output", self.path.name), ("input", "../bad.mp4"), ("input", "a.png"),
+        with patch.object(folder_paths, "get_output_directory", return_value=str(self.root / "out")):
+            await self.get("index", 404, type="output", filename=self.path.name)
+        for kind, path in (("recent", self.path.name), ("output", "../bad.mp4"), ("input", "../bad.mp4"), ("input", "a.png"),
                            ("input", "D:/video.mp4"), ("temp", self.path.name),
                            ("temp", "../" + "a"*32 + ".mp4")):
             await self.get("index", 400, type=kind, filename=path)

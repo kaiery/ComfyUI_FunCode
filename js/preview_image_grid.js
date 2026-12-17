@@ -18,6 +18,17 @@ export class VirtualImageGrid {
         });
         const style = document.createElement("style");
         style.textContent = `
+            .funcode-gallery-sources { display:flex; align-items:center; gap:4px; order:-1; flex-wrap:wrap; margin-right:6px; }
+            nav .funcode-gallery-sources button {
+                cursor:pointer; color:#e8e8e8; background:#292b30; padding:6px 12px; font:13px/18px system-ui,sans-serif;
+                border-radius:5px; border:1px solid #51545a;
+            }
+            nav .funcode-gallery-sources button:hover { background:#454950; }
+            nav .funcode-gallery-sources button[aria-pressed=true] { background:#284862; border-color:#659dc9; color:#ecf7ff; }
+            .funcode-gallery-origin { font:12px/18px system-ui,sans-serif; color:#c6cbd4; margin:0 6px; }
+            .funcode-gallery-sources [hidden] { display:none; }
+            .funcode-gallery-detail { color:#b8c1cd; width:100%; font:11px/18px system-ui,sans-serif; text-align:center;
+                white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; }
             .funcode-gallery-card { background: #222; }
             .funcode-gallery-card.is-selected { background: #2e3b2e; border-color: #4CAF50 !important; }
             .funcode-gallery-card:hover { background: #333; }
@@ -67,7 +78,15 @@ export class VirtualImageGrid {
         return { filename: this.files[index], index, offset: (this.viewport.scrollTop % this.stride) / this.stride };
     }
 
-    setFiles(files, { preservePosition = true, renamedFrom, renamedTo } = {}) {
+    setFiles(files, { preservePosition = true, renamedFrom, renamedTo, locate } = {}) {
+        const { source } = this.getState();
+        if (this.source !== source) {
+            // Namesakes from another root must never reuse mutation buttons or media.
+            for (const card of this.cards.values()) card.item.remove();
+            this.cards.clear();
+            this.source = source;
+        }
+        this.locate = locate;
         // At the top, preserve offset zero rather than following the former first file
         // to its new position when cached filenames are reordered by modification time.
         if (preservePosition && this.viewport.scrollTop > 0) {
@@ -128,8 +147,9 @@ export class VirtualImageGrid {
             flexShrink: "0", objectFit: "contain", marginBottom: "8px", borderRadius: "4px"
         });
         img.onerror = () => {
+            img.dataset.failedVersion = String(this.getState().version);
             img.removeAttribute("src");
-            img.alt = "Failed to load";
+            img.alt = "Preview unavailable";
         };
         const label = document.createElement("div");
         label.textContent = basename;
@@ -144,7 +164,8 @@ export class VirtualImageGrid {
         Object.assign(actions.style, {
             position: "absolute", top: "4px", right: "4px", display: "flex", gap: "4px"
         });
-        for (const [action, text] of (isDirectory ? [] : [["rename", "Rename"], ["delete", "Delete"]])) {
+        const { readOnly, recent } = this.getState();
+        for (const [action, text] of (isDirectory || readOnly ? [] : [["rename", "Rename"], ["delete", "Delete"]])) {
             const button = document.createElement("button");
             button.type = "button";
             button.dataset.action = action;
@@ -160,19 +181,29 @@ export class VirtualImageGrid {
         }
         item.appendChild(img);
         item.appendChild(label);
-        item.appendChild(actions);
-        return { item, img, buttons: Array.from(actions.children) };
+        if (!readOnly) item.appendChild(actions);
+        let modified;
+        if (recent) {
+            const folder = document.createElement("div");
+            folder.className = "funcode-gallery-detail";
+            folder.title = folder.textContent = filename.includes("/") ? "Output / " + filename.slice(0, filename.lastIndexOf("/")) : "Output";
+            modified = document.createElement("div");
+            modified.className = "funcode-gallery-detail";
+            item.appendChild(folder);
+            item.appendChild(modified);
+        }
+        return { item, img, modified, buttons: Array.from(actions.children) };
     }
 
     render() {
         if (this.disposed) return;
-        const { width, height, selected, busy } = this.getState();
+        const { width, height, selected, busy, recent, mtimes, version } = this.getState();
         const gap = 15;
         const availableWidth = Math.max(1, this.viewport.clientWidth - 10);
         const minWidth = Math.max(120, width + 24);
         const columns = Math.max(1, Math.floor((availableWidth + gap) / (minWidth + gap)));
         const cardWidth = Math.max(minWidth, (availableWidth - (columns - 1) * gap) / columns);
-        const cardHeight = height + 50;
+        const cardHeight = height + (recent ? 86 : 50);
         const stride = cardHeight + gap;
         const anchor = this.anchor || (columns !== this.columns ? this.captureAnchor() : null);
         this.anchor = null;
@@ -186,6 +217,15 @@ export class VirtualImageGrid {
             const found = this.files.indexOf(anchor.filename);
             const index = found >= 0 ? found : Math.min(anchor.index, Math.max(0, this.files.length - 1));
             this.viewport.scrollTop = Math.floor(index / columns) * stride + anchor.offset * stride;
+        }
+        if (this.locate) {
+            const index = this.files.indexOf(this.locate);
+            const top = Math.floor(index / columns) * stride;
+            if (index >= 0 && (top < this.viewport.scrollTop ||
+                    top + cardHeight > this.viewport.scrollTop + this.viewport.clientHeight)) {
+                this.viewport.scrollTop = top;
+            }
+            this.locate = null;
         }
         this.viewport.scrollTop = Math.max(0, Math.min(this.viewport.scrollTop, totalHeight - this.viewport.clientHeight));
         const startRow = Math.max(0, Math.floor(this.viewport.scrollTop / stride) - 2);
@@ -216,11 +256,17 @@ export class VirtualImageGrid {
                 width: `${cardWidth}px`, height: `${cardHeight}px`
             });
             card.item.classList.toggle("is-selected", selected === filename);
+            if (card.modified && card.mtime !== mtimes[filename]) {
+                card.mtime = mtimes[filename];
+                card.modified.textContent = new Date(card.mtime * 1000).toLocaleString();
+            }
             card.img.style.width = `${width}px`;
             card.img.style.height = `${height}px`;
             if (!filename.endsWith("/")) {
                 const url = this.getImageUrl(filename, width, height);
-                if (card.img.dataset.src !== url) {
+                const failed = card.img.dataset.failedVersion;
+                if (card.img.dataset.src !== url || (failed && failed !== String(version))) {
+                    delete card.img.dataset.failedVersion;
                     card.img.alt = filename;
                     card.img.dataset.src = url;
                     card.img.src = url;

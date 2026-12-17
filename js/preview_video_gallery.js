@@ -1,9 +1,8 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { VirtualImageGrid } from "./preview_image_grid.js";
+import { GalleryBrowser, basename, parentOf, rememberFile } from "./gallery_sources.js";
 
-const parentOf = path => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-const basename = path => path.slice(path.lastIndexOf("/") + 1);
 const storage = "FunCode.PreviewVideoFunCodeNode.";
 const clamp = value => Math.min(1024, Math.max(64, Math.round(Number(value) || 280)));
 
@@ -23,6 +22,7 @@ export function clearVideoPreview(node) {
 }
 
 function selectFile(node, widget, value) {
+    rememberFile(widget, value);
     const previous = widget.value;
     widget.value = value;
     widget.callback?.(value);
@@ -54,16 +54,11 @@ class VideoGrid extends VirtualImageGrid {
     createCard(filename) {
         const card = super.createCard(filename);
         if (filename.endsWith("/")) return card;
-        card.img.onerror = () => {
-            card.img.onerror = null;
-            card.img.removeAttribute("src");
-            card.img.alt = "Preview unavailable";
-        };
         card.item.addEventListener("pointerenter", event => {
             if (event.pointerType === "touch" || this.getState().busy) return;
             this.stopPreview();
             this.hoverTimer = setTimeout(() => {
-                if (!card.item.isConnected || this.disposed) return;
+                if (!card.item.isConnected || this.disposed || this.getState().busy) return;
                 const player = document.createElement("video");
                 this.player = player;
                 player.muted = player.loop = player.playsInline = true;
@@ -72,8 +67,8 @@ class VideoGrid extends VirtualImageGrid {
                 player.style.height = card.img.style.height;
                 player.onplaying = () => { player.style.visibility = "visible"; };
                 player.src = api.apiURL(`/view?${new URLSearchParams({
-                    type: "input", filename: basename(filename), subfolder: parentOf(filename),
-                    v: this.getState().version,
+                    type: this.getState().type, filename: basename(filename), subfolder: parentOf(filename),
+                    v: this.getState().versions[filename] ?? this.getState().version,
                 })}`);
                 card.item.insertBefore(player, card.img.nextSibling);
                 player.play().catch(() => { if (this.player === player) this.stopPreview(); });
@@ -163,7 +158,7 @@ export function openVideoGallery(node, file) {
             </section>
             <button data-action="close">Close (Esc)</button>
         </header>
-        <nav aria-label="Input directory navigation">
+        <nav aria-label="Video directory navigation">
             <div class="video-gallery-path"></div>
             <button data-action="restore" hidden>Undo Delete</button>
             <input type="file" hidden>
@@ -173,6 +168,8 @@ export function openVideoGallery(node, file) {
         <div class="funcode-gallery-viewport"></div>
     `;
     const find = selector => dialog.querySelector(selector);
+    const side = file.name === "file_a" ? "A" : file.name === "file_b" ? "B" : "";
+    if (side) find("h2").textContent += " · " + side;
     const action = name => find(`button[data-action="${name}"]`);
     const [widthRange, heightRange, sizeRange] = dialog.querySelectorAll('input[type="range"]');
     const [widthInput, heightInput] = dialog.querySelectorAll('input[type="number"]');
@@ -184,25 +181,29 @@ export function openVideoGallery(node, file) {
     const status = find('[role="status"]');
     const controller = new AbortController();
     const deleted = [];
-    let listing = { directory: "", files: [], directories: [], mtimes: {} };
+    let browser;
     let busy = false;
     let closed = false;
-    let timer;
-    let version = 0;
     let width = clamp(localStorage.getItem(storage + "previewWidth"));
     let height = clamp(localStorage.getItem(storage + "previewHeight"));
 
     const grid = new VideoGrid(find(".funcode-gallery-viewport"), {
-        getState: () => ({ width, height, selected: file.value, busy, version }),
+        getState: () => ({ width, height, busy, ...browser?.state() }),
         getImageUrl: filename => api.apiURL(`/funcode/input_video/thumbnail?${new URLSearchParams({
-            filename, v: version,
+            type: browser.type, filename, v: browser.list.versions[filename] ?? browser.version,
         })}`),
         onSelect: filename => {
-            selectFile(node, file, filename);
+            selectFile(node, file, browser.value(filename));
             dialog.close();
         },
-        onOpenDirectory: path => load(path, false),
+        onOpenDirectory: path => browser.enter(path),
         onAction: (operation, filename) => mutate(operation, filename),
+    });
+    browser = new GalleryBrowser({
+        widget: file, kind: "videos", role: side ? "compare." + side : "video",
+        grid, filter, sort, navigation: find("nav"), busy: setBusy,
+        status: message => { status.textContent = message; },
+        changed: data => { picker.accept = data.extensions?.join(",") ?? ""; },
     });
 
     function resize(w, h) {
@@ -227,33 +228,21 @@ export function openVideoGallery(node, file) {
     sizeRange.oninput = () => resize(sizeRange.value, sizeRange.value * height / width);
     action("apply").onclick = () => resize(widthInput.value, heightInput.value);
 
-    function showFiles(options = {}) {
-        const query = filter.value.trim().toLowerCase();
-        const matches = path => basename(path).toLowerCase().includes(query);
-        const folders = listing.directories.filter(matches).sort((a, b) => a.localeCompare(b));
-        const files = listing.files.filter(matches);
-        const { mtimes } = listing;
-        if (sort.value === "asc") files.sort((a, b) => a.localeCompare(b));
-        if (sort.value === "desc") files.sort((a, b) => b.localeCompare(a));
-        if (sort.value === "mtime_asc") files.sort((a, b) => mtimes[a] - mtimes[b]);
-        if (sort.value === "mtime_desc") files.sort((a, b) => mtimes[b] - mtimes[a]);
-        grid.setFiles([...folders.map(path => path + "/"), ...files], options);
-    }
-
     function navigation() {
         nav.replaceChildren();
-        const { directory } = listing;
+        if (browser.recent) return;
+        const { directory } = browser.list;
         const addButton = (name, path) => {
             const button = document.createElement("button");
             button.textContent = name;
-            button.title = path || "input";
+            button.title = path || browser.type;
             button.disabled = busy || (name === "Up" && !directory);
-            button.onclick = () => load(path, false);
+            button.onclick = () => browser.enter(path);
             nav.append(button);
             return button;
         };
         addButton("Up", parentOf(directory));
-        let current = addButton("input", "");
+        let current = addButton(browser.type, "");
         let path = "";
         for (const part of directory.split("/").filter(Boolean)) {
             path = path ? `${path}/${part}` : part;
@@ -268,44 +257,20 @@ export function openVideoGallery(node, file) {
         if (busy) grid.stopPreview();
         grid.setBusy(busy);
         action("refresh").disabled = undo.disabled = busy;
-        action("upload").disabled = busy || !listing.extensions;
-        undo.hidden = !deleted.length;
+        action("upload").hidden = browser.readOnly;
+        action("upload").disabled = browser.readOnly || busy || !browser.list.extensions;
+        undo.hidden = browser.readOnly || !deleted.length;
         undo.title = deleted.length ? `Restore: ${deleted.at(-1).filename}` : "";
         navigation();
     }
 
-    async function load(directory = listing.directory, preservePosition = true) {
-        if (closed || busy) return;
-        setBusy(true);
-        status.textContent = "Loading input videos…";
-        try {
-            const data = await request(`/funcode/input_videos?directory=${encodeURIComponent(directory)}`, {
-                cache: "no-store", signal: controller.signal,
-            });
-            if (closed) return;
-            if (directory !== listing.directory) filter.value = "";
-            listing = data;
-            picker.accept = data.extensions.join(",");
-            version = Date.now();
-            const values = file.options?.values;
-            if (Array.isArray(values)) {
-                file.options.values = [...new Set(["", ...values.filter(p => parentOf(p) !== directory), ...data.files])].sort();
-            }
-            showFiles({ preservePosition });
-            status.textContent = data.files.length || data.directories.length ? "" : "No videos or folders in this directory.";
-        } catch (error) {
-            if (!closed) status.textContent = `Could not refresh videos. ${error.message}`;
-        } finally {
-            if (!closed) setBusy(false);
-        }
-    }
-
     // 交给 ComfyUI 自带的上传接口处理同名文件，不允许覆盖。
-    action("upload").onclick = () => picker.click();
+    action("upload").onclick = () => { if (!browser.readOnly && !busy) picker.click(); };
     picker.onchange = async () => {
         const video = picker.files[0];
         picker.value = "";
-        if (!video || busy || closed) return;
+        if (!video || busy || closed || browser.readOnly) return;
+        const listing = browser.list;
         if (!listing.extensions.some(ext => video.name.toLowerCase().endsWith(ext))) {
             status.textContent = "Please select a supported video file.";
             return;
@@ -314,7 +279,7 @@ export function openVideoGallery(node, file) {
         body.append("image", video);
         body.append("type", "input");
         body.append("subfolder", listing.directory);
-        setBusy(true);
+        browser.lock(true);
         status.textContent = "Uploading video…";
         try {
             const response = await api.fetchApi("/upload/image", { method: "POST", body, signal: controller.signal });
@@ -328,12 +293,13 @@ export function openVideoGallery(node, file) {
         } catch (error) {
             if (!closed) status.textContent = error.message;
         } finally {
-            if (!closed) setBusy(false);
+            if (!closed) browser.lock(false);
         }
     };
 
     async function mutate(operation, filename) {
-        if (closed || busy) return;
+        if (closed || busy || browser.readOnly) return;
+        const listing = browser.list;
         grid.stopPreview();
         let payload = { filename };
         if (operation === "rename") {
@@ -350,7 +316,7 @@ export function openVideoGallery(node, file) {
             payload = { token: deleted.at(-1).token };
         } else return;
 
-        setBusy(true);
+        browser.lock(true);
         status.textContent = "Updating video file…";
         try {
             // 关闭弹窗时，已提交的文件操作仍需要完成并更新画布引用。
@@ -364,12 +330,14 @@ export function openVideoGallery(node, file) {
             if (closed) return;
             listing.files = listing.files.filter(path => path !== filename);
             delete listing.mtimes[filename];
+            delete listing.versions[filename];
             if (newPath && parentOf(newPath) === listing.directory) {
                 listing.files.push(newPath);
                 listing.files.sort();
                 listing.mtimes[newPath] = data.mtime;
             }
-            showFiles({ renamedFrom: filename, renamedTo: newPath });
+            browser.version++;
+            browser.showFiles({ renamedFrom: filename, renamedTo: newPath });
             status.textContent = {
                 rename: `Renamed to "${data.filename}". Update saved workflows using the old name.`,
                 delete: `Moved "${data.filename}" to input/.funcode-trash. Use Undo Delete to restore.`,
@@ -378,29 +346,23 @@ export function openVideoGallery(node, file) {
         } catch (error) {
             status.textContent = error.message;
         } finally {
-            if (!closed) setBusy(false);
+            if (!closed) browser.lock(false);
         }
     }
 
-    filter.oninput = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => showFiles({ preservePosition: false }), 120);
-    };
-    sort.onchange = () => showFiles({ preservePosition: false });
     undo.onclick = () => mutate("restore");
-    action("refresh").onclick = () => load();
+    action("refresh").onclick = () => browser.load();
     action("close").onclick = () => dialog.close();
     dialog.addEventListener("close", () => {
         closed = true;
         controller.abort();
-        clearTimeout(timer);
-        grid.dispose();
+        browser.dispose();
         dialog.remove();
     }, { once: true });
 
     document.body.append(dialog);
     dialog.showModal();
     resize(width, height);
-    load();
+    browser.open();
     filter.focus({ preventScroll: true });
 }

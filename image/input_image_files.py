@@ -1,9 +1,10 @@
-"""Directory browsing and image operations, confined to the input directory tree."""
+"""Checked media listings for both roots and recoverable operations under Input."""
 
 import datetime
 import json
 import os
 import re
+import stat
 import uuid
 
 
@@ -46,7 +47,7 @@ def _validate_filename(name):
 
 def _plain_child(directory, name):
     path = os.path.join(directory, name)
-    # Resolve the input root once; reject links/junctions below it.
+    # Resolve the configured root once, rejecting links/junctions below it.
     if os.path.islink(path) or os.path.normcase(os.path.realpath(path)) != os.path.normcase(path):
         raise ImageFileError("Symbolic links and redirected paths cannot be accessed by the gallery.")
     return path
@@ -62,7 +63,7 @@ def _source_image(input_dir, filename):
 
 def _input_path(input_dir, relative, allow_root=False):
     if not isinstance(relative, str) or (not relative and not allow_root):
-        raise ImageFileError("Expected a path relative to input.")
+        raise ImageFileError("Expected a relative path.")
     root = os.path.realpath(os.path.abspath(input_dir))
     path = root
     if relative:
@@ -72,28 +73,55 @@ def _input_path(input_dir, relative, allow_root=False):
     return root, path
 
 
-def list_input_directory(input_dir, directory=""):
-    """Read one level only; return canonical input-relative paths and image mtimes."""
+def file_version(path):
+    return _stat_version(os.stat(path))
+
+
+def _stat_version(info):
+    # On Windows DirEntry.stat() reports st_ino=0 while os.stat() returns a file ID.
+    # Use only fields shared by both APIs, including creation/change time on replacement.
+    return f"{info.st_mtime_ns:x}-{info.st_size:x}-{info.st_ctime_ns:x}"
+
+
+def list_media_directory(input_dir, directory, extensions):
+    """One level only. The caller chooses the root, never the request's path."""
     _, path = _input_path(input_dir, directory, allow_root=True)
     if not os.path.isdir(path):
         raise ImageFileError("The directory no longer exists. Return to its parent.", 404)
-    directories, filenames, mtimes = [], [], {}
+    directories, mtimes, versions = [], {}, {}
     with os.scandir(path) as entries:
         for entry in entries:
             try:
                 _validate_component(entry.name)
-                _plain_child(path, entry.name)
                 relative = f"{directory}/{entry.name}" if directory else entry.name
                 if entry.is_dir(follow_symlinks=False):
+                    _plain_child(path, entry.name)
                     directories.append(relative)
-                elif entry.is_file(follow_symlinks=False) and os.path.splitext(entry.name)[1].lower() in IMAGE_EXTENSIONS:
-                    _validate_filename(entry.name)
-                    mtimes[relative] = entry.stat(follow_symlinks=False).st_mtime
-                    filenames.append(relative)
+                    continue
+                stem, suffix = os.path.splitext(entry.name)
+                if not stem.strip() or suffix.lower() not in extensions:
+                    continue
+                # scandir already supplies metadata on Windows. Reject non-regular
+                # files and reparse points here. Reads still validate every component.
+                info = entry.stat(follow_symlinks=False)
+                redirected = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                if not stat.S_ISREG(info.st_mode) or redirected:
+                    continue
+                mtimes[relative] = info.st_mtime
+                versions[relative] = _stat_version(info)
             except (ImageFileError, OSError):
                 # A file may disappear during scanning; don't expose links or private trash.
                 continue
-    return {"directory": directory, "directories": sorted(directories), "files": sorted(filenames), "mtimes": mtimes}
+    return {"directory": directory, "directories": sorted(directories), "files": sorted(mtimes),
+            "mtimes": mtimes, "versions": versions}
+
+
+def list_input_directory(input_dir, directory=""):
+    return list_media_directory(input_dir, directory, IMAGE_EXTENSIONS)
+
+
+def image_path(root, filename):
+    return _source_image(root, filename)[1]
 
 
 def list_input_image_paths(input_dir):

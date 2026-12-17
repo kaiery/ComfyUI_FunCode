@@ -14,7 +14,7 @@ const baseline = process.env.GALLERY_BASELINE_REF
   ? execFileSync("git", ["show", `${process.env.GALLERY_BASELINE_REF}:js/preview_load_image.js`], { cwd: root, encoding: "utf8" })
   : null;
 
-async function fixture(browser, count, legacy = false, { mtimeDelay = 0, nested = false } = {}) {
+async function fixture(browser, count, legacy = false, { mtimeDelay = 0, nested = false, selected = "image-00000.png" } = {}) {
   const state = {
     filenames: Array.from({ length: count }, (_, index) => `image-${String(index).padStart(5, "0")}.png`),
     mtimes: {}, images: 0, operations: 0, directories: [], imagePaths: [],
@@ -37,7 +37,7 @@ async function fixture(browser, count, legacy = false, { mtimeDelay = 0, nested 
       await import("/extensions/funcode/preview_load_image.js${legacy ? "?legacy=1" : ""}");
       localStorage.setItem("FunCode.LoadImagePreviewNode.previewWidth", "280");
       localStorage.setItem("FunCode.LoadImagePreviewNode.previewHeight", "280");
-      const widget = { name: "image", value: "image-00000.png", options: { values: ${JSON.stringify(state.filenames)} }, callback(value) { window.selected = value; } };
+      const widget = { name: "image", value: ${JSON.stringify(selected)}, options: { values: ${JSON.stringify(state.filenames)} }, callback(value) { window.selected = value; } };
       const otherWidget = { name: "image", value: "image-00000.png", options: { values: ["image-00000.png"] } };
       const node = { comfyClass: "LoadImageFunCodeNode", widgets: [widget], setDirtyCanvas() {},
         addWidget(type, label, value, callback) { window.openGallery = callback; } };
@@ -54,6 +54,8 @@ async function fixture(browser, count, legacy = false, { mtimeDelay = 0, nested 
       url.searchParams.has("legacy") ? baseline : fs.readFileSync(path.join(root, "js/preview_load_image.js"), "utf8"), "text/javascript");
     if (url.pathname === "/extensions/funcode/preview_image_grid.js") return send(
       fs.readFileSync(path.join(root, "js/preview_image_grid.js"), "utf8"), "text/javascript");
+    if (url.pathname === "/extensions/funcode/gallery_sources.js") return send(
+      fs.readFileSync(path.join(root, "js/gallery_sources.js"), "utf8"), "text/javascript");
     if (url.pathname === "/object_info/LoadImageFunCodeNode") return send({
       LoadImageFunCodeNode: { input: { required: { image: [state.filenames, {}] } } },
     });
@@ -196,8 +198,8 @@ test("real Chromium: bounded cards, scroll/resize anchors and file controls", { 
     } finally { await ui.close(); }
   });
 
-  await t.test("cached filenames and delayed modification times never send a newly opened gallery to the bottom", async () => {
-    const ui = await fixture(browser, 1000, false, { mtimeDelay: 100 });
+  await t.test("with no selection delayed modification times keep the gallery at the top", async () => {
+    const ui = await fixture(browser, 1000, false, { mtimeDelay: 100, selected: "" });
     const { page } = ui;
     try {
       const viewport = page.locator(".funcode-gallery-viewport");
@@ -230,6 +232,20 @@ test("real Chromium: bounded cards, scroll/resize anchors and file controls", { 
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await page.locator(".funcode-gallery-viewport").evaluate(element => element.scrollTop), 0);
       assert.deepEqual(ui.errors, []);
+    } finally { await ui.close(); }
+  });
+
+  await t.test("an existing selection is revealed after the newest-first sort", async () => {
+    const ui = await fixture(browser, 1000, false, { mtimeDelay: 100 });
+    try {
+      const selected = ui.page.locator(".funcode-gallery-card.is-selected");
+      await selected.waitFor();
+      assert.equal(await selected.getAttribute("data-filename"), "image-00000.png");
+      assert.ok(await selected.evaluate(card => {
+        const view = card.closest(".funcode-gallery-viewport").getBoundingClientRect();
+        const rect = card.getBoundingClientRect();
+        return rect.top >= view.top && rect.bottom <= view.bottom;
+      }));
     } finally { await ui.close(); }
   });
 
