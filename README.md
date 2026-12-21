@@ -49,6 +49,24 @@
 - `FunCode/Video`
 - `FunCode/LLM`
 
+### 从输出端拖线创建节点
+
+从 **Create Video** 的 `VIDEO` 输出拖到画布空白处松开，选择 **Preview Video FunCode** 即可创建预览并自动接到 `video`。选择 **Video Compare FunCode** 会接到 A 侧，B 侧仍可选片或接线。断开视频连线后可继续使用本地选片。
+
+- **默认搜索框** 在没输入关键词时，会把匹配的 FunCode 节点排到常用原生节点后面。例如从 `VIDEO` 拖线时，可以在 **Save Video** 后看到预览和对比。输入关键词或双击空白处搜索时沿用原排序。
+- **快捷菜单** 使用节点 ID，如 `PreviewVideoFunCodeNode`、`VideoCompareFunCodeNode`。保留原有选项和顺序，在末尾补上缺少的匹配节点，因此实际条数可能多于 ComfyUI 的建议条数设置。
+- **旧版搜索框** 也支持拖线创建。使用 `litegraph (legacy)` 时会为下表中的类型补传拖线起点，选中匹配节点后自动接线。
+
+| 拖出的类型 | 可直接创建并接线的 FunCode 节点 |
+| --- | --- |
+| `VIDEO` | Preview Video、Video Compare |
+| `IMAGE` | Canvas Data、Any LLM、智能分块规划、自动图像配准、H3 Image 参考编码 |
+| `CANVAS_DATA` | Canvas Editor |
+| `STRING` | Prompt Groups 的第一个外接文本端口 |
+| `CLIP`、`VAE` | H3 Image 参考编码的对应端口 |
+
+同类型的多个端口只推荐一次。文件选择框、数值和普通文本控件不参与额外推荐。
+
 ### Open Gallery 图片与视频图库
 
 **Load Image FunCode**、**Preview Video FunCode** 和 **Video Compare FunCode** 共用三个图库入口。选中文件立即预览，运行工作流时再传给下游。
