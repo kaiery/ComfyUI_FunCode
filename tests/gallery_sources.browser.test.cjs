@@ -254,6 +254,10 @@ for (const vue of [false, true]) {
             await queue();
             await page.waitForFunction(() => window.comfyAPI.app.app.graph._nodes.find(n =>
                 n.comfyClass === "PreviewImage")?.imgs?.[0]?.naturalWidth === 320);
+            // The preview and compare nodes finish independently. A local
+            // frame can be ready before the queued comparison sends its result.
+            await page.waitForFunction(() => Array.isArray(
+                window.comfyAPI.app.app.nodeOutputs[galleryNode("VideoCompare").id]?.compare_videos));
             await waitExact(360, 640);
             assert.deepEqual((await compareOutput()).map(item => item.type), ["output", "input"]);
             const sent = Object.values(prompts[0].prompt);
