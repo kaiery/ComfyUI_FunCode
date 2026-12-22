@@ -69,6 +69,20 @@ svg { display: block; width: 17px; height: 17px; flex: none; }
 .group button { height: calc(var(--control) - 3px); min-width: 30px; padding: 0 10px; }
 select { background: #292e36; padding: 0 3px; }
 #zoom { width: 73px; }
+#gainBox { gap: 5px; margin-left: 4px; color: var(--muted); }
+#gainBox span { font-size: 10px; text-align: center; }
+#gainBox span::after {
+    content: "";
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin-top: 1px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #000, #274dd8, #19ccd9, #ffdb40, #ff2f19);
+}
+#gain { color: var(--fg); }
+#thermal { position: absolute; pointer-events: none; image-rendering: var(--sample, auto); }
+#heatStatus { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--muted); }
 #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #090a0c; touch-action: none; }
 #stage.zoom { cursor: grab; }
 #stage.zoom:active { cursor: grabbing; }
@@ -156,6 +170,22 @@ aside > label, aside > div { justify-content: space-between; margin-bottom: 7px;
 aside select { background: #111419; }
 aside output, #close { color: var(--accent); }
 aside small { display: block; color: var(--muted); margin-top: 8px; line-height: 1.7; font-size: 11px; }
+#exports { padding: 6px 8px 9px; width: min(276px, 96%); }
+#exports > div { padding-left: 7px; margin-bottom: 3px; }
+#exports button[data-save] { display: flex; width: 100%; gap: 8px; padding-inline: 7px; height: 30px; }
+#exports button small { margin: 0 0 0 auto; }
+#exports button svg { width: 15px; color: var(--muted); }
+#exports button:enabled:hover svg { color: var(--accent); }
+#exports [data-save=a] span { color: #94caff; }
+#exports [data-save=b] span { color: #ffd199; }
+#exports [data-save=split] { margin-top: 5px; }
+#exportStatus { margin: 5px 7px 0; padding-top: 6px; border-top: 1px solid var(--rail); }
+@container (max-width: 510px) {
+    header { gap: 2px; padding-inline: 6px; }
+    header .group button { padding-inline: 7px; }
+    #gainBox { gap: 2px; margin: 0; }
+    #gainBox span::after { width: 25px; }
+}
 @container (max-width: 420px) {
     section { --control: 24px; font-size: 11px; }
     header, #transport { gap: 1px; padding-inline: 4px; }
@@ -165,6 +195,14 @@ aside small { display: block; color: var(--muted); margin-top: 8px; line-height:
     #transport > div { gap: 1px; }
     .summary { gap: 4px; font-size: 10px; }
     .summary input { width: 39px; }
+    header .group button { padding-inline: 4px; }
+    #gainBox span { display: none; }
+    #gain { width: 50px; }
+}
+@container (max-width: 345px) {
+    header .group button { min-width: 22px; padding-inline: 2px; }
+    header button { min-width: 22px; padding-inline: 2px; }
+    #zoom { width: 54px; }
 }
 @container (max-width: 300px) {
     .group button { padding-inline: 4px; }

@@ -1,12 +1,82 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { timeline, frameAt, frameTime, clock } = require("../js/video_compare/timeline.js");
+const { layout, plan, colorDifference, canRender } = require("../js/video_compare/composite.js");
 
 const cfr = (frames, fps) => ({ frames, fps, interval: 1 / fps, duration: frames / fps });
 const a = cfr(144, 24);
 const b = cfr(300, 60);
 const vfr = { frames: 5, fps: 10, times: [0, 0.03, 0.13, 0.2, 0.45], duration: 0.5 };
 const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-7, x + " != " + y);
+
+test("heat scale is symmetric, detects every RGB channel and clamps at red", () => {
+    const difference = (first, second, gain) => {
+        const a = new Uint8ClampedArray([...first, 255]);
+        colorDifference(a, [...second, 255], gain);
+        return Array.from(a);
+    };
+    const zero = [0, 0, 0];
+    for (const gain of [1, 2, 4, 8, 16]) {
+        assert.deepEqual(difference([45, 71, 211], [45, 71, 211], gain), [0, 0, 0, 255]);
+        assert.deepEqual(difference([255, 0, 0], zero, gain), [255, 47, 25, 255]);
+    }
+    for (const vector of [[16, 5, 2], [4, 16, 8], [1, 3, 16]]) {
+        assert.deepEqual(difference(vector, zero, 4), [39, 77, 216, 255]);
+        assert.deepEqual(difference(zero, vector, 4), difference(vector, zero, 4));
+        assert.deepEqual(difference(zero, vector, 16), [255, 47, 25, 255]);
+    }
+});
+
+const pair = [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }];
+test("composites keep the denser raster and trim shared letterboxing at any node size", () => {
+    for (const [w, h] of [[530, 264], [320, 128], [510, 710], [1827, 972], [160, 90]]) {
+        const frame = layout(pair, w, h, 1, 0, 0);
+        for (const vertical of [false, true]) {
+            const split = plan(frame, "split", vertical, true, 0.5);
+            assert.equal(split.width, vertical ? 3840 : 7680);
+            assert.equal(split.height, vertical ? 4320 : 2160);
+            assert.equal(split.cut, vertical ? 1080 : 1920);
+            const wipe = plan(frame, "wipe", vertical, false, 0.5);
+            assert.equal(wipe.width, 3840);
+            assert.equal(wipe.height, 2160);
+            assert.deepEqual(wipe.pictures, split.pictures);
+            for (const picture of wipe.pictures) {
+                close(picture.w, 3840);
+                close(picture.h, 2160);
+                close(picture.x, 0);
+                close(picture.y, 0);
+            }
+        }
+    }
+});
+
+test("wipe position follows the visible picture and zoom crops in source pixels", () => {
+    const frame = layout(pair, 400, 180, 1, 0, 0);
+    assert.equal(plan(frame, "wipe", false, false, 0.3).cut, 960);
+    assert.equal(plan(frame, "wipe", false, false, 0.08).cut, 0);
+    assert.equal(plan(frame, "wipe", false, false, 0.97).cut, 3840);
+    const zoomed = layout(pair, 320, 180, 4, 0.25, -9);
+    assert.equal(zoomed.x, 0.25);
+    assert.equal(zoomed.y, -0.375);
+    const heat = plan(zoomed, "heat", false, false, 0.5);
+    assert.deepEqual([heat.width, heat.height], [960, 540]);
+    assert.deepEqual(heat.pictures[1], { x: -480, y: -1620, w: 3840, h: 2160 });
+});
+
+test("portrait and landscape overlap is centered, preview is bounded and oversized output is caught", () => {
+    const frame = layout([pair[0], { width: 1080, height: 1920 }], 360, 360, 1, 0, 0);
+    const full = plan(frame, "heat", false, false, 0.5);
+    assert.deepEqual(full.pictures, [
+        { x: 0, y: 420, w: 1920, h: 1080 }, { x: 420, y: 0, w: 1080, h: 1920 },
+    ]);
+    const preview = plan(frame, "heat", false, false, 0.5, 640 * 640);
+    assert.equal(preview.width, 640);
+    assert.equal(preview.height, 640);
+    assert.ok(canRender(full));
+    assert.ok(!canRender({ width: 16385, height: 1 }));
+    assert.ok(!canRender({ width: 8192, height: 8192 }));
+    assert.ok(!canRender({ width: 0, height: 2160 }));
+});
 
 test("time lock uses visible frame and stops at shortest duration", () => {
     const line = timeline(a, b, "time", 0);

@@ -1,6 +1,7 @@
 import { createView, icon } from "./view.js";
 import { Viewport } from "./viewport.js";
 import { Track } from "./track.js";
+import { Inspection } from "./inspection.js";
 import { clamp, clock, frameAt, frameTime, timeline } from "./timeline.js";
 
 export class ComparePlayer {
@@ -10,6 +11,7 @@ export class ComparePlayer {
         this.ui = ui;
         this.tracks = ["a", "b"].map(side => new Track(ui, side, () => this.refresh()));
         this.viewport = new Viewport(this.view, this.tracks);
+        this.inspection = new Inspection(this);
         this.time = 0;
         this.playId = 0;
         this.audio = "";
@@ -75,6 +77,7 @@ export class ComparePlayer {
         }
         panel.addEventListener("pointerdown", e => {
             if (!settings.contains(e.target) && !ui.settings.contains(e.target)) this.showSettings(false);
+            if (!ui.exports.contains(e.target) && !ui.capture.contains(e.target)) this.inspection.close();
             if (!e.target.closest("select,input,button")) this.focus();
         });
         panel.addEventListener("click", e => {
@@ -85,6 +88,11 @@ export class ComparePlayer {
         });
         panel.addEventListener("keydown", e => {
             e.stopPropagation();
+            if (!ui.exports.hidden && e.key === "Escape") {
+                this.inspection.close();
+                this.focus();
+                return;
+            }
             if (e.target.matches("input[type=number],select")) {
                 if (e.key === "Enter" && e.target.matches("input")) this.focus();
                 return;
@@ -98,7 +106,7 @@ export class ComparePlayer {
                 return;
             }
             if (!this.line?.valid) return;
-            if (key === "tab" && this.line.pair && !e.shiftKey && e.target === panel) {
+            if (key === "tab" && this.line.pair && ui.exports.hidden && !e.shiftKey && e.target === panel) {
                 e.preventDefault();
                 this.viewport.peek = true;
                 this.viewport.draw();
@@ -129,6 +137,7 @@ export class ComparePlayer {
     }
 
     showSettings(open) {
+        if (open) this.inspection.close();
         this.view.settings.hidden = !open;
         this.ui.settings.setAttribute("aria-pressed", String(open));
     }
@@ -176,6 +185,8 @@ export class ComparePlayer {
         for (const track of tracks) track.field.disabled = !enabled;
         for (const id of ["sync", "offset", "minus", "plus", "reset"]) ui[id].disabled = !line?.pair;
         ui.play.disabled = !enabled || unsupported;
+        ui.capture.disabled = !enabled;
+        ui.heat.disabled = !enabled || !line.pair;
         this.viewport.draw();
         this.applyAudio();
         this.updateLoop();
@@ -185,7 +196,6 @@ export class ComparePlayer {
             ui.progress.value = ui.progress.min;
             ui.empty.querySelector("span").textContent = tracks.some(t => t.media)
                 ? "请查看下方视频状态" : "连接 VIDEO 或打开图库选片";
-            for (const track of tracks) track.cancelFrame();
             this.notice(line ? "两路无重叠区间，请复位 B 偏移" : "");
             return;
         }
@@ -287,18 +297,23 @@ export class ComparePlayer {
         const { line } = this;
         this.display(clamp(time, line.start, line.last));
         for (const t of this.ready) {
-            t.cancelFrame();
             t.seek(line.time(t.side, this.time));
             t.status("播放");
         }
+        this.inspection.update();
         if (precise) this.precise();
     }
 
     precise() {
         clearTimeout(this.pending);
         for (const t of this.ready) t.status("定位中");
+        const id = this.playId;
         this.pending = setTimeout(() => {
-            for (const t of this.ready) t.exact(this.line.time(t.side, this.time));
+            for (const t of this.ready) {
+                t.exact(this.line.time(t.side, this.time)).then(() => {
+                    if (this.playId === id) this.inspection.update();
+                });
+            }
         }, 55);
     }
 
@@ -307,7 +322,11 @@ export class ComparePlayer {
         cancelAnimationFrame(this.animation);
         this.playId++;
         this.playing = false;
-        for (const t of this.tracks) t.pause();
+        this.inspection.close();
+        for (const t of this.tracks) {
+            t.pause();
+            t.cancelFrame();
+        }
         this.ui.play.innerHTML = icon("play");
         this.ui.play.setAttribute("aria-pressed", "false");
     }
@@ -327,6 +346,7 @@ export class ComparePlayer {
         const id = this.playId;
         const tracks = this.ready;
         this.playing = true;
+        this.inspection.update();
         this.ui.play.innerHTML = icon("pause");
         this.ui.play.setAttribute("aria-pressed", "true");
         this.setRates();
@@ -352,6 +372,7 @@ export class ComparePlayer {
                 if (t.frameCallback == null) t.showTime(t.video.currentTime);
                 if (t !== this.leader) t.follow(this.line.time(t.side, time), now);
             }
+            this.inspection.tick(now);
             this.animation = requestAnimationFrame(tick);
         };
         tick();
@@ -360,6 +381,7 @@ export class ComparePlayer {
     dispose() {
         this.stop();
         clearTimeout(this.noticeTimer);
+        this.inspection.clearHeat();
         this.viewport.dispose();
         window.removeEventListener("blur", this.release);
         for (const t of this.tracks) t.clear();

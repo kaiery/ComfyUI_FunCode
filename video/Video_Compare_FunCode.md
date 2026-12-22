@@ -2,6 +2,8 @@
 
 2026-12-16 确认。与同目录的 [video_compare_node.py](./video_compare_node.py) 一起维护。参考 [NVIDIA ICAT](https://www.nvidia.com/en-sg/geforce/technologies/icat/) 的单屏滑动、分屏联播和局部观察方式。节点独立实现，不依赖 ICAT。
 
+后续新增的 PNG 导出和差异热力图详见[第二阶段设计与验收](./Video_Compare_FunCode_Stage2.md)。
+
 ## 目标和操作路径
 
 面向超分、修复、去噪、补帧和不同生成版本的比较。播放时观察闪烁、重影和运动稳定性，暂停后检查当前帧的纹理、边缘、色彩。两种状态共用一个播放器。

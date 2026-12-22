@@ -110,6 +110,8 @@ export class Track {
     cancelFrame() {
         this.decoding?.abort();
         clearTimeout(this.prefetch);
+        this.frame = null;
+        this.frameFailed = false;
         this.image.hidden = true;
         this.video.style.visibility = "";
     }
@@ -184,18 +186,18 @@ export class Track {
         const blob = await response.blob();
         if (signal.aborted) return;
         const entry = {
-            url: URL.createObjectURL(blob), size: blob.size,
+            url: URL.createObjectURL(blob), blob,
             tensor: response.headers.get("X-Frame-Source") === "tensor",
         };
         this.cache.set(number, entry);
         // Cap both retained PNG count and bytes. Decoded frames are never kept as a full sequence.
         let bytes = 0;
-        for (const item of this.cache.values()) bytes += item.size;
+        for (const item of this.cache.values()) bytes += item.blob.size;
         while (this.cache.size > 1 && (this.cache.size > 5 || bytes > 40 * 1024 * 1024)) {
             const [key, oldest] = this.cache.entries().next().value;
             URL.revokeObjectURL(oldest.url);
             this.cache.delete(key);
-            bytes -= oldest.size;
+            bytes -= oldest.blob.size;
         }
         return entry;
     }
@@ -216,6 +218,7 @@ export class Track {
             this.video.style.visibility = "hidden";
             const proxy = this.media.encoded && this.params.type === "temp";
             const origin = entry.tensor ? "原张量帧" : proxy ? "编码预览帧" : "源视频帧";
+            this.frame = { number, blob: entry.blob, origin };
             this.status(origin, "已定位第 " + number + " 帧 · " + origin + " · RGB PNG");
             // Only prefetch after the user has settled, never during a drag or a run of key repeats.
             if (this.info.width * this.info.height <= 2500000 && number + 1 < this.info.frames) {
@@ -223,6 +226,7 @@ export class Track {
             }
         } catch (error) {
             if (signal.aborted) return;
+            this.frameFailed = true;
             this.status(this.unplayable ? "无法取帧" : "浏览器近似帧", error.message);
         }
     }

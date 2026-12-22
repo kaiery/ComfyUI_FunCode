@@ -2,6 +2,9 @@ const icons = {
     axis: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
     swap: '<path d="M3 7h17l-4-4M21 17H4l4 4"/>',
     settings: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
+    capture: '<path d="M3 6.5h4L9 4h6l2 2.5h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
+    download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
+    dismiss: '<path d="m6 6 12 12M18 6 6 18"/>',
     full: '<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/>',
     exit: '<path d="M8 3v6H2m20 0h-6V3M2 15h6v6m8 0v-6h6"/>',
     first: '<path d="M5 5v14M19 5 9 12l10 7Z"/>',
@@ -55,18 +58,28 @@ export function createView() {
         <header>
             <div class="group">
                 ${button("wipe", "滑动对比", "滑动")}${button("split", "并排对比", "并排")}${button("flip", "A/B 快速切换", "A/B")}
+                ${button("heat", "差异热力图 · 蓝色差异小，红色差异大", "差异")}
             </div>
             ${button("axis", "切换左右或上下布局")}${button("swap", "交换显示位置")}
+            <label id="gainBox" title="差异增益 · 黑色相同，蓝到红表示差异增大" hidden>
+                <span>增益</span>
+                <select id="gain" aria-label="差异增益">
+                    ${[1, 2, 4, 8, 16].map(n => `<option ${n === 4 ? "selected" : ""} value="${n}">${n}×</option>`).join("")}
+                </select>
+            </label>
             <span class="space"></span>
             <select id="zoom" aria-label="缩放" title="联动缩放 · 双击画面恢复适应窗口">
                 <option value="fit">适应</option><option value="a">A 1:1</option><option value="b">B 1:1</option>
                 <option value="2">200%</option><option value="4">400%</option><option value="8">800%</option>
                 <option value="custom" hidden></option>
             </select>
+            ${button("capture", "导出 PNG 截图 · 播放中点击将暂停")}
             ${button("settings", "对齐、循环与采样")}${button("full", "全屏 (F)")}
         </header>
         <div id="stage">
             ${pane("a")}${pane("b")}
+            <canvas id="thermal" aria-label="A 与 B 的差异热力图" width="0" height="0" hidden></canvas>
+            <div id="heatStatus" role="status" hidden></div>
             <div id="handle" role="slider" aria-label="分割线" aria-valuemin="0" aria-valuemax="100"
                 title="拖动分割线 · 双击居中" hidden>${icon("handle")}</div>
             <div id="empty">${icon("empty")}<span>连接 VIDEO 或打开图库选片</span></div>
@@ -106,6 +119,13 @@ export function createView() {
             </div></div>
             <output id="bounds"></output>
             <small>空格 播放 / 暂停　← → 逐帧　Shift 快进退 10 帧<br>Tab 按住看 B　L 循环　F 全屏　Esc 退出</small>
+        </aside>
+        <aside id="exports" aria-label="导出 PNG" hidden>
+            <div><strong>导出 PNG</strong>${button("dismiss", "关闭导出面板")}</div>
+            ${["a", "b", "split", "wipe", "heat"].map(kind => `
+                <button type="button" data-save="${kind}"><span></span><small></small>${icon("download")}</button>
+            `).join("")}
+            <small id="exportStatus" role="status"></small>
         </aside>
     </section>`;
     const ui = Object.fromEntries([...root.querySelectorAll("[id]")].map(el => [el.id, el]));

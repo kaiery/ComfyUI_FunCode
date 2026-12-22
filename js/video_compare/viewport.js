@@ -1,4 +1,7 @@
 import { clamp } from "./timeline.js";
+import { layout, plan } from "./composite.js";
+
+const modes = ["wipe", "split", "flip", "heat"];
 
 export class Viewport {
     constructor(view, tracks) {
@@ -11,7 +14,7 @@ export class Viewport {
         this.scale = 1;
         const { ui, panel } = view;
         const { stage, handle } = ui;
-        for (const name of ["wipe", "split", "flip"]) {
+        for (const name of modes) {
             ui[name].onclick = () => {
                 this.mode = name;
                 this.stopBlink();
@@ -41,7 +44,11 @@ export class Viewport {
             if (this.mode === "flip") this.chosen = this.chosen === "a" ? "b" : "a";
             this.draw();
         };
-        ui.sampling.onchange = () => stage.style.setProperty("--sample", ui.sampling.value);
+        ui.sampling.onchange = () => {
+            stage.style.setProperty("--sample", ui.sampling.value);
+            this.draw();
+        };
+        ui.gain.onchange = () => this.draw();
         ui.zoom.onchange = () => this.preset(ui.zoom.value);
         stage.ondblclick = e => {
             if (handle.contains(e.target)) this.divider = 0.5;
@@ -69,7 +76,10 @@ export class Viewport {
                 this.draw(!line);
             };
         };
-        stage.onlostpointercapture = () => { stage.onpointermove = null; };
+        stage.onlostpointercapture = () => {
+            stage.onpointermove = null;
+            if (this.mode === "heat") this.draw();
+        };
         stage.addEventListener("wheel", e => {
             if (!this.tracks.some(t => t.info)) return;
             e.preventDefault();
@@ -101,9 +111,31 @@ export class Viewport {
         this.draw();
     }
 
-    size(w, h) {
-        if (this.mode !== "split" || this.peek || !this.tracks.every(t => t.info)) return [w, h];
+    size(w, h, mode = this.peek ? "flip" : this.mode) {
+        if (mode !== "split" || !this.tracks.every(t => t.info)) return [w, h];
         return this.vertical ? [w, h / 2] : [w / 2, h];
+    }
+
+    frame(mode) {
+        const { stage, zoom } = this.view.ui;
+        const [w, h] = this.size(stage.clientWidth, stage.clientHeight, mode);
+        const infos = this.tracks.filter(t => t.info).map(t => t.info);
+        if (!infos.length || !w || !h) return null;
+        const base = this.tracks.find(t => t.side === zoom.value)?.info;
+        let scale = zoom.value === "custom" ? this.scale : Number(zoom.value) || 1;
+        if (base) {
+            // Compensate for both Comfy's canvas zoom and device pixel ratio.
+            this.nativeWidth = stage.getBoundingClientRect().width * window.devicePixelRatio;
+            const fit = Math.min(w / base.width, h / base.height);
+            scale = 1 / (fit * (this.nativeWidth / stage.clientWidth || 1));
+        }
+        return layout(infos, w, h, scale, this.x, this.y);
+    }
+
+    composition(mode) {
+        const frame = this.frame(mode);
+        if (frame?.pictures.length !== 2) return null;
+        return plan(frame, mode, this.vertical, this.swapped, this.divider);
     }
 
     fitted(w, h) {
@@ -136,14 +168,18 @@ export class Viewport {
         const { stage, handle, zoom } = ui;
         const pair = this.tracks.every(t => t.info);
         const mode = this.peek ? "flip" : this.mode;
+        const heat = pair && mode === "heat" && !ui.heat.disabled;
         const choice = this.peek ? "b" : this.chosen;
-        const [w, h] = this.size(stage.clientWidth, stage.clientHeight);
         const percent = this.divider * 100 + "%";
         const other = (1 - this.divider) * 100 + "%";
-        for (const name of ["wipe", "split", "flip"]) {
+        for (const name of modes) {
             ui[name].setAttribute("aria-pressed", String(this.mode === name));
-            ui[name].disabled = !pair;
+            if (name !== "heat") ui[name].disabled = !pair;
         }
+        ui.gainBox.hidden = !pair || this.mode !== "heat" || ui.heat.disabled;
+        ui.gainBox.title = "黑色相同，蓝到红表示差异增大。单通道相差 " +
+            Math.ceil(255 / Number(ui.gain.value)) + " 级时达到红色上限。";
+        ui.swap.hidden = ui.axis.hidden = !ui.gainBox.hidden;
         ui.axis.disabled = !pair || mode === "flip";
         ui.swap.disabled = !pair;
         ui.swap.setAttribute("aria-pressed", String(!!this.swapped));
@@ -161,30 +197,23 @@ export class Viewport {
         for (const t of this.tracks) {
             ui[t.side].setAttribute("aria-pressed", String(t.side === choice));
             zoom.querySelector(`option[value="${t.side}"]`).disabled = !t.info;
-            t.pane.hidden = !t.info || (pair && mode === "flip" && t.side !== choice);
+            t.pane.hidden = !t.info || heat || (pair && mode === "flip" && t.side !== choice);
         }
-        if (!ready.length || !w || !h) return;
-
-        const fit = info => Math.min(w / info.width, h / info.height);
-        if (base) {
-            // Account for canvas zoom and device scale, including the fullscreen top layer.
-            this.nativeWidth = stage.getBoundingClientRect().width * window.devicePixelRatio;
-            this.scale = 1 / (fit(base) * (this.nativeWidth / stage.clientWidth || 1));
-        } else if (zoom.value !== "custom") this.scale = Number(zoom.value) || 1;
+        const frame = this.frame(mode);
+        if (!frame) return this.onDraw?.(null);
+        const { w, h, x, y, pictures } = frame;
+        this.scale = frame.scale;
         zoom.querySelector('[value="custom"]').textContent = Math.round(this.scale * 100) + "%";
         // Store the focus point in source coordinates so temporary layout changes (Tab,
         // fullscreen, split) cannot displace it or permanently erase a constrained axis.
-        const [pw, ph] = this.fitted(w, h);
-        const maxX = Math.max(0, (1 - w / (pw * this.scale)) / 2);
-        const maxY = Math.max(0, (1 - h / (ph * this.scale)) / 2);
-        const x = clamp(this.x, -maxX, maxX), y = clamp(this.y, -maxY, maxY);
         if (constrainPan) {
             this.x = x;
             this.y = y;
         }
+        this.onDraw?.(heat ? frame : null);
         stage.classList.toggle("zoom", this.scale > 1);
-        for (const track of ready) {
-            const { pane, picture, side, info } = track;
+        for (const [index, track] of ready.entries()) {
+            const { pane, picture, side } = track;
             const second = pair && side === (this.swapped ? "a" : "b");
             const after = second && mode === "split";
             let clip = "none";
@@ -200,9 +229,8 @@ export class Viewport {
             const corner = second && mode === "wipe";
             pane.querySelector(".badge").style.inset = corner
                 ? (this.vertical ? "auto auto 8px 8px" : "8px 8px auto auto") : "8px auto auto 8px";
-            const s = fit(info) * this.scale;
             Object.assign(picture.style, {
-                width: info.width * s + "px", height: info.height * s + "px",
+                width: pictures[index].w + "px", height: pictures[index].h + "px",
                 transform: `translate(${(x - 0.5) * 100}%,${(y - 0.5) * 100}%)`,
             });
         }

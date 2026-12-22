@@ -3,6 +3,7 @@
 // This test runs LoadVideo and Video Compare on that instance. No models or output files.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { readFile } = require("node:fs/promises");
 const url = process.env.FUNCODE_TEST_COMPARE_URL;
 const type = "VideoCompareFunCodeNode";
 const hostSelector = ".funcode-video-compare";
@@ -91,6 +92,36 @@ for (const vue of [false, true]) {
             });
             await host.waitFor();
         };
+        const saveButton = kind => inside('[data-save="' + kind + '"]');
+        const download = async (kind, points = [[0.5, 0.5]]) => {
+            if (await inside("#exports").isHidden()) await click("capture");
+            const pending = page.waitForEvent("download");
+            await saveButton(kind).click();
+            const file = await pending;
+            const bytes = await readFile(await file.path());
+            assert.equal(bytes.toString("ascii", 1, 4), "PNG");
+            const details = await page.evaluate(async ([data, points]) => {
+                const img = new Image();
+                img.src = "data:image/png;base64," + data;
+                await img.decode();
+                const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+                const pixels = points.map(([x, y]) => {
+                    ctx.drawImage(img, Math.floor(x * img.width), Math.floor(y * img.height), 1, 1, 0, 0, 1, 1);
+                    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+                });
+                return { pixels, size: [img.width, img.height] };
+            }, [bytes.toString("base64"), points]);
+            return { ...details, name: file.suggestedFilename(), bytes };
+        };
+        const checkSingle = async side => {
+            const file = await download(side);
+            const original = await inside("#pane-" + side + " img").evaluate(async img => {
+                const response = await fetch(img.src);
+                return Array.from(new Uint8Array(await response.arrayBuffer()));
+            });
+            assert.ok(file.bytes.equals(Buffer.from(original)), "Keep the precise PNG byte-for-byte");
+            return file;
+        };
         const drag = async (from, to) => {
             await page.mouse.move(...from);
             await page.mouse.down();
@@ -123,6 +154,10 @@ for (const vue of [false, true]) {
             await page.locator('.funcode-gallery-card[data-filename="A.mp4"]').click();
             await inside("#info-a .quality").getByText("源视频帧", { exact: true }).waitFor();
             assert.deepEqual((await state()).visible, [true, false]);
+            assert.ok(await inside("#heat").isDisabled());
+            await click("capture");
+            for (const kind of ["b", "split", "wipe", "heat"]) assert.ok(await saveButton(kind).isDisabled());
+            assert.deepEqual((await checkSingle("a")).size, [640, 360]);
             await select("b", "B.mp4");
             await exact(0, 0);
             const initial = await state();
@@ -228,6 +263,8 @@ for (const vue of [false, true]) {
             await inside("#offset").fill("500");
             await key("Enter");
             assert.ok(await inside("#play").isDisabled());
+            assert.ok(await inside("#heat").isDisabled());
+            assert.ok(await inside("#capture").isDisabled());
             await click("reset");
             await inside("#sync").selectOption("time");
             await click("close");
@@ -237,6 +274,123 @@ for (const vue of [false, true]) {
             await drag([bar.x + bar.width - 6, bar.y + 8], [bar.x + bar.width * 0.4, bar.y + 8]);
             await exact(null, null);
             assert.ok(Math.abs((await state()).frames[0] - 48) < 2);
+        });
+
+        await t.test("precise PNGs follow source frames, visible wipe, zoom, axis and swap", async () => {
+            await setFrame("a", 12);
+            await exact(12, 30);
+            const a = await checkSingle("a"), b = await checkSingle("b");
+            assert.match(a.name, /A000012\.png$/);
+            assert.match(b.name, /B000030\.png$/);
+            const [left, right] = [a.pixels[0], b.pixels[0]];
+            assert.notDeepEqual(left, right);
+            const split = await download("split", [[0.25, 0.5], [0.75, 0.5]]);
+            assert.deepEqual(split.size, [1920, 540]);
+            assert.deepEqual(split.pixels, [left, right]);
+            assert.match(split.name, /A000012_B000030_split_AB_lr/);
+            const area = await inside("#stage").boundingBox();
+            const x = area.x + area.width / 2, y = area.y + area.height / 2;
+            await drag([x, y], [x - area.width * 0.2, y]);
+            const wipe = await download("wipe", [[0.1, 0.5], [0.4, 0.5], [0.9, 0.5]]);
+            assert.deepEqual(wipe.size, [960, 540]);
+            assert.deepEqual(wipe.pixels, [left, right, right]);
+            await inside("#handle").dblclick();
+            await click("axis");
+            await click("swap");
+            const points = [[0.5, 0.25], [0.5, 0.75]];
+            const vertical = await download("split", points);
+            assert.deepEqual(vertical.size, [960, 1080]);
+            assert.deepEqual(vertical.pixels, [right, left]);
+            assert.deepEqual((await download("wipe", points)).pixels, [right, left]);
+            await click("axis");
+            await click("swap");
+            await inside("#zoom").selectOption("4");
+            const crop = await download("wipe");
+            assert.ok(crop.size[0] < 960 && crop.size[1] < 540);
+            assert.deepEqual((await checkSingle("b")).size, [960, 540]);
+            await inside("#zoom").selectOption("fit");
+            assert.equal(prompts.length, 0);
+        });
+
+        await t.test("high-gain heat is pixel-exact against the exported upscaled pair", async () => {
+            assert.ok(await host.evaluate(async el => {
+                const base = el.shadowRoot.querySelector("link").href;
+                const { layout, plan, colorDifference } = await import(new URL("composite.js", base));
+                const { Raster } = await import(new URL("raster.js", base));
+                // A low-contrast grid exercises channel rounding when one lane is upscaled.
+                const images = [1, 2].map(scale => {
+                    const c = document.createElement("canvas");
+                    c.width = 320 * scale;
+                    c.height = 180 * scale;
+                    const ctx = c.getContext("2d");
+                    ctx.fillStyle = "#182630";
+                    ctx.fillRect(0, 0, c.width, c.height);
+                    // A 30-level green step puts 2x bilinear samples on half levels.
+                    ctx.fillStyle = "#33444a";
+                    for (let x = 0; x < c.width; x += 16 * scale) ctx.fillRect(x, 0, scale, c.height);
+                    return c;
+                });
+                const frame = layout(images, 530, 264, 1, 0, 0);
+                const raster = new Raster();
+                const pixels = async mode => {
+                    const spec = plan(frame, mode, false, false, 0.5);
+                    const blob = await raster.run(spec, images, true, 8, true);
+                    const bitmap = await createImageBitmap(blob);
+                    const ctx = new OffscreenCanvas(spec.width, spec.height).getContext("2d");
+                    ctx.drawImage(bitmap, 0, 0);
+                    bitmap.close();
+                    return ctx;
+                };
+                try {
+                    const split = await pixels("split");
+                    const a = split.getImageData(0, 0, 640, 360).data;
+                    const b = split.getImageData(640, 0, 640, 360).data;
+                    colorDifference(a, b, 8);
+                    const heat = (await pixels("heat")).getImageData(0, 0, 640, 360).data;
+                    return a.every((channel, i) => channel === heat[i]);
+                } finally {
+                    raster.dispose();
+                }
+            }));
+        });
+
+        await t.test("heat uses both precise frames, gain and Tab, and pauses live video for export", async () => {
+            await setFrame("a", 12);
+            await exact(12, 30);
+            await click("heat");
+            const canvas = inside("#thermal");
+            const center = () => canvas.evaluate(el => [...el.getContext("2d")
+                .getImageData(el.width / 2, el.height / 2, 1, 1).data].slice(0, 3));
+            await canvas.waitFor();
+            assert.deepEqual(await center(), [255, 47, 25]);
+            await page.keyboard.down("Tab");
+            assert.ok(await canvas.isHidden());
+            assert.deepEqual((await state()).visible, [false, true]);
+            await page.keyboard.up("Tab");
+            await inside("#gain").selectOption("1");
+            await canvas.waitFor();
+            const weak = await center();
+            assert.notDeepEqual(weak, [255, 47, 25]);
+            const png = await download("heat");
+            assert.deepEqual(png.size, [960, 540]);
+            assert.deepEqual(png.pixels, [weak]);
+            assert.match(png.name, /A000012_B000030_heat_1x/);
+            await inside("#gain").selectOption("4");
+            await click("play");
+            await waitPlaying();
+            await canvas.waitFor();
+            await click("capture");
+            await exact(null, null);
+            const paused = await state();
+            assert.deepEqual(paused.paused, [true, true]);
+            const exported = await download("heat");
+            const labels = paused.frames.map(n => String(n).padStart(6, "0"));
+            assert.ok(exported.name.includes("A" + labels[0] + "_B" + labels[1]));
+            await click("first");
+            await exact(0, 0);
+            await click("wipe");
+            assert.ok(await canvas.isHidden());
+            assert.equal(prompts.length, 0);
         });
 
         await t.test("switching audio keeps the audible clock continuous when the other video drifts", async () => {
@@ -398,9 +552,19 @@ for (const vue of [false, true]) {
             await setFrame("a", 97);
             await inside("#info-a .quality").getByText("浏览器近似帧", { exact: true }).waitFor();
             assert.equal(await inside("#pane-a img").isVisible(), false);
+            await click("heat");
+            assert.ok(await inside("#thermal").isHidden());
+            assert.match(await inside("#heatStatus").textContent(), /无法比较/);
+            await click("capture");
+            assert.ok(await saveButton("a").isDisabled());
+            assert.ok(await saveButton("heat").isDisabled());
+            await key("Escape");
+            assert.ok(await inside("#exports").isHidden());
             await page.unroute(url);
             await key("ArrowRight");
             await exact(98, 245);
+            await inside("#thermal").waitFor();
+            await click("wipe");
         });
 
         await t.test("aspect hint expires once per pair, even across playback loops", async () => {
@@ -450,6 +614,70 @@ for (const vue of [false, true]) {
             assert.ok(await notice.isHidden());
         });
 
+        await t.test("heat excludes padding, respects B offset and is black for identical inputs", async () => {
+            await select("b", "C.mp4");
+            await exact(0, 0);
+            await click("settings");
+            await inside("#offset").fill("12");
+            await key("Enter");
+            await click("close");
+            await exact(0, 12);
+            await click("heat");
+            await inside("#thermal").waitFor();
+            const portrait = await download("heat", [[0.03, 0.5], [0.5, 0.5], [0.97, 0.5]]);
+            assert.deepEqual(portrait.pixels, [[0, 0, 0], [255, 47, 25], [0, 0, 0]]);
+            assert.match(portrait.name, /A000000_B000012/);
+            await select("b", "A.mp4");
+            await exact(0, 0);
+            await inside("#thermal").waitFor();
+            const same = await download("heat", [[0.1, 0.5], [0.5, 0.5], [0.99, 0.01]]);
+            assert.deepEqual(same.pixels, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+            await select("b", "B.mp4");
+            await exact(0, 0);
+            await click("wipe");
+        });
+
+        await t.test("late exports are discarded when seeking, fallback also supports precise frames", async () => {
+            // Force the DOM canvas path and delay the PNG encoder without slowing other canvas users.
+            await page.evaluate(() => {
+                const worker = window.Worker;
+                const native = HTMLCanvasElement.prototype.toBlob;
+                window.Worker = class extends worker {
+                    constructor(url, ...args) {
+                        if (String(url).endsWith("/video_compare/raster.js")) throw new Error("worker blocked");
+                        super(url, ...args);
+                    }
+                };
+                HTMLCanvasElement.prototype.toBlob = function (done, ...args) {
+                    if (this.width !== 1920 || this.height !== 540) return native.call(this, done, ...args);
+                    native.call(this, data => { window.releasePNG = () => done(data); }, ...args);
+                };
+                window.restorePNG = () => {
+                    window.Worker = worker;
+                    HTMLCanvasElement.prototype.toBlob = native;
+                    delete window.releasePNG;
+                };
+            });
+            const files = [];
+            const record = download => files.push(download.suggestedFilename());
+            page.on("download", record);
+            try {
+                await click("capture");
+                await saveButton("split").click();
+                await page.waitForFunction(() => !!window.releasePNG);
+                await key("ArrowRight");
+                await exact(1, 2);
+                await page.evaluate(() => window.releasePNG());
+                assert.ok(await inside("#exports").isHidden());
+                const current = await download("heat");
+                assert.match(current.name, /A000001_B000002/);
+                assert.deepEqual(files, [current.name]);
+            } finally {
+                page.off("download", record);
+                await page.evaluate(() => window.restorePNG());
+            }
+        });
+
         await t.test("mixed and wired execution, disconnect and dispose", async () => {
             await select("b", "C.mp4");
             await exact(0, 0);
@@ -490,6 +718,8 @@ for (const vue of [false, true]) {
             await sourceFrame;
             await exact(0, 0);
             assert.match((await state()).sources[1], /type=temp/);
+            assert.deepEqual((await checkSingle("b")).size, [320, 180]);
+            assert.deepEqual((await download("heat")).size, [640, 360]);
             await click("play");
             await waitPlaying();
             assert.equal(await inside("#info-b .quality").textContent(), "编码预览");
