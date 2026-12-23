@@ -16,6 +16,10 @@ const cases = [
     ["PrimitiveString", "STRING", "PromptGroupsFunCodeNode", "group_1_text"],
     ["CheckpointLoaderSimple", "CLIP", "H3ImageReferenceConditioningFunCodeNode", "clip"],
     ["CheckpointLoaderSimple", "VAE", "H3ImageReferenceConditioningFunCodeNode", "vae"],
+    ["CreateVideo", "VIDEO", "MemoryCleanupFunCodeNode", "data"],
+    ["EmptyImage", "IMAGE", "MemoryCleanupFunCodeNode", "data"],
+    ["CheckpointLoaderSimple", "MODEL", "MemoryCleanupFunCodeNode", "data"],
+    ["EmptyLatentImage", "LATENT", "MemoryCleanupFunCodeNode", "data"],
 ];
 
 for (const vue of [false, true]) {
@@ -93,7 +97,9 @@ for (const vue of [false, true]) {
                     const link = node.getInputLink(index);
                     if (!link) return [];
                     const from = graph.getNodeById(link.origin_id);
-                    return [[from.comfyClass, from.outputs[link.origin_slot].type, slot.name, slot.type]];
+                    // Independent MatchType inputs remain open to rewiring.
+                    const resolved = node.comfyClass === "MemoryCleanupFunCodeNode" ? node.outputs[0].type : slot.type;
+                    return [[from.comfyClass, from.outputs[link.origin_slot].type, slot.name, resolved]];
                 });
             }, target);
             assert.deepEqual(links, [[source, type, name, type]]);

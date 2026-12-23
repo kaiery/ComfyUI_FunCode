@@ -51,6 +51,9 @@ pip-delete-this-directory.txt
 !/tests/link_suggestions.browser.test.cjs
 !/tests/node_colors.test.cjs
 !/tests/node_colors.browser.test.cjs
+!/tests/test_memory_cleanup.py
+!/tests/memory_manager.test.cjs
+!/tests/memory_manager.browser.test.cjs
 !/tests/video_compare.test.cjs
 !/tests/video_compare.browser.test.cjs
 !/tests/nodes2.browser.test.cjs

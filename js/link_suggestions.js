@@ -3,10 +3,14 @@ import { app } from "../../scripts/app.js";
 // Match the native connection menu's socket types, including optional sockets.
 // A widget such as a file chooser or an ordinary prompt must not become a target.
 const socketTypes = new Set(["VIDEO", "IMAGE", "CLIP", "VAE", "CANVAS_DATA"]);
+// MatchType advertises "*" rather than a concrete type. Keep the shortcuts
+// to common workflow cables without adding suggestions to every widget.
+const cleanupTypes = new Set([...socketTypes, "MODEL", "LATENT", "CONDITIONING", "MASK", "AUDIO", "STRING"]);
 // Keep common built-in choices ahead of FunCode in the link-release search.
 const afterNode = {
     VIDEO: "SaveVideo", IMAGE: "PreviewImage", STRING: "CLIPTextEncode",
     CLIP: "CLIPTextEncode", VAE: "VAEDecode",
+    MODEL: "KSampler", LATENT: "VAEDecode", CONDITIONING: "KSampler", MASK: "MaskToImage", AUDIO: "SaveAudio",
 };
 const targets = new Map();
 let ready = false;
@@ -96,6 +100,15 @@ function addSearchSuggestions(defs) {
                 return [normal[0], reference[1] + 0.5, ...normal.slice(2)];
             },
         };
+        if (types === cleanupTypes && Array.isArray(data.inputTypes) && data.inputTypes.includes("*")) {
+            // The Vue filter appends wildcards only AFTER every exact match,
+            // often past the cutoff. Extend the search copy's index only.
+            // Leave native MatchType validation and the real sockets intact.
+            defs[i] = Object.assign(Object.create(Object.getPrototypeOf(data)), data, {
+                inputTypes: [...new Set([...data.inputTypes, ...types])],
+                postProcessSearchScores: defs[i].postProcessSearchScores,
+            });
+        }
     }
 }
 
@@ -147,7 +160,9 @@ app.registerExtension({
     name: "FunCode.LinkSuggestions",
     beforeRegisterNodeDef(_node, def) {
         if (def.category?.startsWith("FunCode/") && !def.deprecated) {
-            targets.set(def.name, inputTypes(def.input));
+            const cleanup = def.name === "MemoryCleanupFunCodeNode" &&
+                def.input?.required?.data?.[0] === "COMFY_MATCHTYPE_V3";
+            targets.set(def.name, cleanup ? cleanupTypes : inputTypes(def.input));
         }
         // Registering any late node (including a subgraph) can rebuild the whole
         // defaults table. Restore once per batch, after LiteGraph registers it.

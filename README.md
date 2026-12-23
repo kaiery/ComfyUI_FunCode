@@ -5,6 +5,9 @@
 ## 功能概览
 
 - **Node Color FunCode** 在画布原生色板末尾增加配色面板，支持节点和分组批量试色、收藏与撤销。
+- **FunCode/Utils**
+  - **Memory Manager FunCode** 查看显存和内存，手动卸载模型或清除执行缓存。
+  - **Memory Cleanup FunCode** 串入工作流，收到上游数据后清理资源并原样输出。
 - **FunCode/Image**
   - **Load Image FunCode** 从 Input、Output 或「最近生成」选择图片，输出图像和遮罩。
   - **智能分块规划 (Smart Tile Planner)**：按图像尺寸计算块宽、块高和重叠布局，输出可接原生分块与合并节点。
@@ -49,6 +52,17 @@
 - `FunCode/Prompt`
 - `FunCode/Video`
 - `FunCode/LLM`
+- `FunCode/Utils`
+
+### 内存管理与串联清理
+
+**Memory Manager FunCode** 是独立操作面板。拖入画布就能查看系统内存和设备显存，点击按钮时才请求清理。设备选择只切换读数，卸载会作用于整个 ComfyUI 服务。无需安装 Manager。
+
+**Memory Cleanup FunCode** 只有一个通用输入和一个同类型输出。把它串在上游和下游之间，收到数据后同步清理，再将数据原样传给下游。例如「采样 → VAE 解码 → Memory Cleanup → 图像预览 → VAE 编码 → 重绘采样」。
+
+每个清理节点只约束经过它的数据流。独立的模型加载分支由 ComfyUI 自行调度。默认同步卸载模型，完整清理模式会额外在队列空闲后重置执行缓存。
+
+见[接线与操作说明](memory/Memory_Manager_FunCode.md)和[免模型示例工作流](workflows/Memory_Cleanup_FunCode.json)。示例默认会执行卸载，只想验证连线时可先选「仅透传」。
 
 ### Node Color FunCode 节点配色
 
@@ -76,6 +90,7 @@
 | `CANVAS_DATA` | Canvas Editor |
 | `STRING` | Prompt Groups 的第一个外接文本端口 |
 | `CLIP`、`VAE` | H3 Image 参考编码的对应端口 |
+| 上述类型及 `MODEL`、`LATENT`、`CONDITIONING`、`MASK`、`AUDIO` | Memory Cleanup 的通用输入 |
 
 同类型的多个端口只推荐一次。文件选择框、数值和普通文本控件不参与额外推荐。
 

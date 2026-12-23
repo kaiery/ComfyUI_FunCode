@@ -1,0 +1,466 @@
+{
+  "id": "c83f463f-1052-4c27-9ef0-9c8845c7770b",
+  "revision": 0,
+  "last_node_id": 9,
+  "last_link_id": 7,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyImage",
+      "pos": [
+        120,
+        230
+      ],
+      "size": [
+        245,
+        130
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "宽度",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "高度",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "批量大小",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "颜色",
+          "name": "color",
+          "type": "INT",
+          "widget": {
+            "name": "color"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "上游图像 · 模拟解码结果",
+      "widgets_values": [
+        512,
+        288,
+        1,
+        4222584
+      ],
+      "widgets_values_named": {
+        "width": 512,
+        "height": 288,
+        "batch_size": 1,
+        "color": 4222584
+      }
+    },
+    {
+      "id": 2,
+      "type": "MemoryCleanupFunCodeNode",
+      "pos": [
+        430,
+        230
+      ],
+      "size": [
+        300,
+        84
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MemoryCleanupFunCodeNode"
+      },
+      "inputs": [
+        {
+          "localized_name": "输入",
+          "name": "data",
+          "type": "*",
+          "link": 1
+        },
+        {
+          "localized_name": "操作",
+          "name": "mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "mode"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "输出",
+          "name": "输出",
+          "shape": 6,
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "卸载模型"
+      ],
+      "widgets_values_named": {
+        "mode": "卸载模型"
+      }
+    },
+    {
+      "id": 3,
+      "type": "PreviewImage",
+      "pos": [
+        804,
+        230
+      ],
+      "size": [
+        289,
+        233
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "图像预览"
+    },
+    {
+      "id": 4,
+      "type": "VAEEncode",
+      "pos": [
+        1175,
+        230
+      ],
+      "size": [
+        188,
+        46
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAEEncode"
+      },
+      "inputs": [
+        {
+          "localized_name": "像素",
+          "name": "pixels",
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "Latent",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "title": "VAE 编码"
+    },
+    {
+      "id": 5,
+      "type": "VAEDecode",
+      "pos": [
+        1445,
+        230
+      ],
+      "size": [
+        176,
+        46
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "inputs": [
+        {
+          "localized_name": "Latent",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 5
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "VAE 解码"
+    },
+    {
+      "id": 6,
+      "type": "PreviewImage",
+      "pos": [
+        1705,
+        230
+      ],
+      "size": [
+        289,
+        233
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "title": "验证下游图像"
+    },
+    {
+      "id": 7,
+      "type": "VAELoader",
+      "pos": [
+        830,
+        635
+      ],
+      "size": [
+        265,
+        58
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "inputs": [
+        {
+          "localized_name": "vae名称",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            4,
+            6
+          ]
+        }
+      ],
+      "title": "测试 VAE · 无需模型文件",
+      "widgets_values": [
+        "pixel_space"
+      ],
+      "widgets_values_named": {
+        "vae_name": "pixel_space"
+      }
+    },
+    {
+      "id": 8,
+      "type": "MemoryManagerFunCodeNode",
+      "pos": [
+        128,
+        567
+      ],
+      "size": [
+        340,
+        245
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "auto_refresh": true,
+        "device": "",
+        "Node name for S&R": "MemoryManagerFunCodeNode"
+      },
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 9,
+      "type": "Note",
+      "pos": [
+        1210,
+        565
+      ],
+      "size": [
+        680,
+        186
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "串联清理 · 如何使用",
+      "widgets_values": [
+        "运行后，两次预览应显示同一张青色图。示例使用内置 pixel_space 完成编解码。\n\n接入重绘工作流时，用采样后 VAE 解码的图像替换左侧的测试图。选择第二阶段所需的 VAE，将编码结果接入重绘采样器。\n\n默认会卸载当前服务的模型。只想检查接线时，请在清理节点选择「仅透传」。手动面板无需连线。"
+      ],
+      "widgets_values_named": {
+        "text": "运行后，两次预览应显示同一张青色图。示例使用内置 pixel_space 完成编解码。\n\n接入重绘工作流时，用采样后 VAE 解码的图像替换左侧的测试图。选择第二阶段所需的 VAE，将编码结果接入重绘采样器。\n\n默认会卸载当前服务的模型。只想检查接线时，请在清理节点选择「仅透传」。手动面板无需连线。"
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      7,
+      0,
+      4,
+      1,
+      "VAE"
+    ],
+    [
+      5,
+      4,
+      0,
+      5,
+      0,
+      "LATENT"
+    ],
+    [
+      6,
+      7,
+      0,
+      5,
+      1,
+      "VAE"
+    ],
+    [
+      7,
+      5,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.73,
+      "offset": [
+        20,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}
