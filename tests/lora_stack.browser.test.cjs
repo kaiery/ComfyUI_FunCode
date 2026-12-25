@@ -114,6 +114,45 @@ for (const vue of [false, true]) {
             await page.mouse.up();
             await frame();
         };
+        const panFrom = async (target, dx, dy) => {
+            const snapshot = () => page.evaluate(() => ({
+                offset: [...editor.canvas.ds.offset], scale: editor.canvas.ds.scale,
+                pos: [...stackNode().pos], scroll: stackNode().widgets[0].stackPanel.content.scrollTop,
+            }));
+            const box = await target.boundingBox();
+            const x = box.x + box.width / 2, y = box.y + box.height / 2;
+            await page.mouse.move(x, y);
+            const before = await snapshot();
+            await page.mouse.down({ button: "middle" });
+            await page.mouse.move(x + dx, y + dy, { steps: 6 });
+            await page.mouse.up({ button: "middle" });
+            await frame();
+            const after = await snapshot();
+            assert.deepEqual(after.pos, before.pos);
+            assert.equal(after.scroll, before.scroll);
+            assert.equal(after.scale, before.scale);
+            assert.equal(Math.round((after.offset[0] - before.offset[0]) * before.scale), dx);
+            assert.equal(Math.round((after.offset[1] - before.offset[1]) * before.scale), dy);
+            await page.mouse.move(x, y);
+            await frame();
+            assert.deepEqual(await snapshot(), after, "releasing the middle button ends the pan");
+        };
+        const zoomFrom = async target => {
+            const scale = () => page.evaluate(() => editor.canvas.ds.scale);
+            const scroll = () => host.locator(".content").evaluate(el => el.scrollTop);
+            await target.hover();
+            const initial = await scale(), top = await scroll();
+            await page.mouse.wheel(0, -100);
+            await page.waitForFunction(s => editor.canvas.ds.scale > s, initial, { timeout: 2500 });
+            await frame();
+            const speed = await page.evaluate(() => editor.canvas.zoom_speed);
+            assert.ok(Math.abs(await scale() - initial * speed) < 1e-5, "one zoom step");
+            assert.equal(await scroll(), top);
+            await page.mouse.wheel(0, 100);
+            await page.waitForFunction(s => Math.abs(editor.canvas.ds.scale - s) < 1e-5, initial, { timeout: 2500 });
+            await frame();
+            assert.equal(await scroll(), top);
+        };
         await host.waitFor();
 
         await t.test("empty stack follows the initial ComfyUI palette", async () => {
@@ -405,6 +444,28 @@ for (const vue of [false, true]) {
             await add(sunset);
             await close();
             await frame();
+            assert.deepEqual(await read(), before);
+        });
+
+        await t.test("wheel zooms the canvas over the list without changing the stack", async () => {
+            const before = await read();
+            const row = rows.first(), input = row.locator(".weight input");
+            await zoomFrom(host.locator("header"));
+            await zoomFrom(input);
+            await input.click();
+            await zoomFrom(row.locator(".name"));
+            await input.press("Escape");
+            await zoomFrom(input);
+            assert.deepEqual(await read(), before);
+        });
+
+        await t.test("middle drag pans the canvas from LoRA names, weights, handles and switches", async () => {
+            const before = await read();
+            const row = rows.first();
+            await panFrom(row.locator(".name"), 48, 36);
+            await panFrom(row.locator(".weight input"), -48, -36);
+            await panFrom(row.locator("[data-action=drag]"), 48, 36);
+            await panFrom(row.locator("input[type=checkbox]"), -48, -36);
             assert.deepEqual(await read(), before);
         });
 
@@ -707,9 +768,17 @@ for (const vue of [false, true]) {
             const content = host.locator(".content");
             await content.evaluate(el => { el.scrollTop = 0; });
             const weight = rows.nth(1).locator(".weight input");
+            await zoomFrom(rows.nth(2).locator(".name"));
+            const scale = await page.evaluate(() => editor.canvas.ds.scale);
             await weight.hover();
-            await page.mouse.wheel(0, 100);
+            await page.keyboard.down("Shift");
+            try {
+                await page.mouse.wheel(0, 100);
+            } finally {
+                await page.keyboard.up("Shift");
+            }
             await page.waitForFunction(() => stackNode().widgets[0].stackPanel.content.scrollTop === 36);
+            assert.equal(await page.evaluate(() => editor.canvas.ds.scale), scale);
             assert.equal((await read()).config.rows[1].weight, 1);
             await weight.click();
             await page.mouse.wheel(0, -100);
@@ -723,6 +792,7 @@ for (const vue of [false, true]) {
             await rows.first().waitFor();
             await frame();
             assert.equal((await read()).height, heights[6]);
+            await panFrom(rows.nth(2).locator(".name"), 40, 32);
             await rows.first().hover();
             await preview.locator("img:visible").waitFor();
             assert.equal(Math.round((await preview.locator("img").boundingBox()).height), 325);

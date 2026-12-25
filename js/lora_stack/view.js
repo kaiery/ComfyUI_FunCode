@@ -1,3 +1,4 @@
+import { app } from "../../../scripts/app.js";
 import { button, copyText, icon, request } from "../model_gallery/media.js";
 import { baseNameFor, label, modelText } from "../model_gallery/catalog.js";
 import { galleryEvents, loadSettings, settings } from "../model_gallery/settings.js";
@@ -81,10 +82,33 @@ export class StackPanel {
         this.cancelSort = attachSort(this.list, (from, to) => {
             if (moveRow(this.state.rows, from, to)) this.commit();
         }, () => this.preview.hide());
-        for (const name of ["pointerdown", "mousedown", "pointerup", "click", "dblclick", "keydown", "wheel"]) {
-            root.querySelector("section").addEventListener(name, event => {
-                if (name === "pointerdown" || name === "wheel") this.preview.hide();
+        const section = root.querySelector("section");
+        section.addEventListener("wheel", event => {
+            this.preview.hide();
+            event.stopPropagation();
+            // The focused weight input handles its own wheel events first.
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            if (event.shiftKey && this.content.scrollHeight > this.content.clientHeight) {
+                const unit = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.content.clientHeight
+                    : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? this.list.firstElementChild?.offsetHeight || 16 : 1;
+                this.content.scrollTop += (event.deltaY || event.deltaX) * unit;
+                return;
+            }
+            // Use the canvas's own zoom anchor, speed and navigation settings.
+            app.canvas?.canvas?.dispatchEvent(new WheelEvent("wheel", event));
+        }, { passive: false });
+        for (const name of ["pointerdown", "mousedown", "pointerup", "click", "dblclick", "keydown"]) {
+            section.addEventListener(name, event => {
+                if (name === "pointerdown") this.preview.hide();
                 event.stopPropagation();
+                if (name !== "pointerdown" || event.button !== 1 || event.defaultPrevented) return;
+                // Nodes 2.0 may already own this pointer. Otherwise let LiteGraph
+                // capture it and handle the whole pan, including release off the panel.
+                const canvas = app.canvas?.canvas;
+                if (!canvas || canvas.hasPointerCapture(event.pointerId)) return;
+                event.preventDefault();
+                canvas.dispatchEvent(new PointerEvent("pointerdown", event));
             });
         }
         this.content.onscroll = () => this.preview.hide();
@@ -217,7 +241,7 @@ export class StackPanel {
         };
         input.onblur = () => { input.value = formatWeight(entry.row.weight); };
         input.addEventListener("wheel", event => {
-            if (this.root.activeElement !== input || !event.deltaY) return;
+            if (this.root.activeElement !== input || !event.deltaY || event.shiftKey || event.ctrlKey || event.metaKey) return;
             event.preventDefault();
             const weight = adjust(entry.row.weight, -Math.sign(event.deltaY), event, settings);
             input.value = formatWeight(weight);
