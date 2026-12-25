@@ -101,6 +101,7 @@ for (const vue of [false, true]) {
         const open = () => host.locator(".open").click();
         const close = () => gallery.locator('[data-action=close]').click();
         const card = path => gallery.locator('[data-filename="loras/' + path + '"]');
+        const folder = name => gallery.locator('.folder[title="loras/' + name + '"]').click();
         const add = async path => {
             await card(path).click();
             await card(path).locator("[data-action=use]").click();
@@ -170,6 +171,66 @@ for (const vue of [false, true]) {
             await card(blue).waitFor();
         });
 
+        await t.test("full viewport, proportional slider, saved size and visible scroll anchor", async () => {
+            const dialog = gallery.locator("dialog");
+            const size = gallery.locator("#size"), reset = gallery.locator("#reset-size");
+            const viewport = gallery.locator("#viewport");
+            assert.deepEqual(await dialog.boundingBox(), { x: 0, y: 0, width: 1540, height: 1000 });
+            assert.ok((await size.boundingBox()).x < (await gallery.locator("#added").boundingBox()).x);
+            assert.equal(await size.inputValue(), "100");
+            const base = await card(blue).boundingBox();
+            assert.equal(base.height, 268);
+            await size.press("Home");
+            await frame();
+            const small = await card(blue).boundingBox();
+            assert.equal(await reset.textContent(), "75%");
+            assert.ok(Math.abs(small.width - base.width * 0.75) < 0.05);
+            assert.equal(small.height, base.height * 0.75);
+            await viewport.evaluate(el => { el.scrollTop = 850; });
+            await frame();
+            const anchor = await viewport.evaluate(el => Array.from(el.querySelectorAll("[data-filename]"))
+                .find(card => card.getBoundingClientRect().bottom > el.getBoundingClientRect().top).dataset.filename);
+            await size.press("End");
+            await frame();
+            const retained = gallery.locator('[data-filename="' + anchor + '"]');
+            const large = await retained.boundingBox();
+            assert.equal(await reset.textContent(), "175%");
+            assert.ok(Math.abs(large.width - base.width * 1.75) < 0.05);
+            assert.equal(large.height, base.height * 1.75);
+            assert.ok(large.y + large.height > (await viewport.boundingBox()).y);
+            assert.equal(await viewport.evaluate(el => el.scrollWidth - el.clientWidth), 0);
+            await close();
+            await open();
+            await retained.waitFor();
+            assert.equal(await size.inputValue(), "175");
+            await reset.click();
+            assert.equal(await size.inputValue(), "100");
+            await frame();
+            await viewport.evaluate(el => { el.scrollTop = 2250; });
+            await frame();
+            const bar = await size.boundingBox();
+            const x = bar.x + 8 + (bar.width - 16) / 4, y = bar.y + bar.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(bar.x + bar.width - 1, y, { steps: 14 });
+            await page.mouse.move(bar.x + 1, y, { steps: 16 });
+            await page.mouse.move(x, y, { steps: 5 });
+            await page.mouse.up();
+            await frame();
+            assert.equal(await size.inputValue(), "100");
+            assert.ok(Math.abs(await viewport.evaluate(el => el.scrollTop) - 2250) < 2);
+            await folder("");
+            await card(blue).waitFor();
+            for (const [width, height] of [[780, 650], [1920, 1080], [1540, 1000]]) {
+                await page.setViewportSize({ width, height });
+                await frame();
+                assert.deepEqual(await dialog.boundingBox(), { x: 0, y: 0, width, height });
+                assert.equal(await viewport.evaluate(el => el.scrollWidth - el.clientWidth), 0);
+                const box = await card(blue).boundingBox();
+                assert.ok(box.width < box.height);
+            }
+        });
+
         await t.test("checkpoint and embedding tabs preview and copy but never add", async () => {
             await gallery.locator('[data-tab="checkpoints"]').click();
             for (const kind of ["checkpoints", "diffusion_models"]) {
@@ -191,11 +252,16 @@ for (const vue of [false, true]) {
             await card(clip).locator("img").waitFor();
             await card(clip).hover();
             await card(clip).locator("video:visible").waitFor();
-            assert.ok(await card(clip).locator("video").evaluate(v => v.loop && v.muted && !v.paused));
+            assert.ok(await card(clip).locator("video").evaluate(v => v.loop && v.muted && !v.paused &&
+                getComputedStyle(v).objectFit === "cover" && v.offsetHeight === v.closest("[data-filename]").clientHeight));
             await card("B/Blue.safetensors").locator("img").waitFor();
+            await gallery.locator("#order").selectOption("desc");
+            await card(sunset).waitFor();
+            assert.equal(await gallery.locator(".funcode-gallery-card").first().getAttribute("data-filename"), "loras/" + sunset);
             await card(sunset).locator("[data-action=copy]").click();
             assert.equal(await copied(), "<lora:A/子目录/晚霞 v1.1:1>");
             assert.equal(await gallery.locator("video").count(), 0);
+            await gallery.locator("#order").selectOption("asc");
             await card(blue).click();
             await card(blue).locator("[data-action=cancel]").click();
             assert.equal(await rows.count(), 0);
@@ -204,10 +270,24 @@ for (const vue of [false, true]) {
             assert.equal(await card(blue).locator(".confirm").isVisible(), false);
             assert.equal(await rows.count(), 1);
             await add(clip);
-            await card(sunset).click();
+            assert.ok(await card(blue).locator(".added").isVisible());
+            assert.ok(await card(blue).evaluate(el => {
+                const q = selector => el.querySelector(selector);
+                const tag = q(".added"), caption = q(".filename"), img = q(".art img");
+                const glass = [...el.querySelectorAll(".filename,.tools b,.tools button")];
+                return img.offsetWidth === el.clientWidth && img.offsetHeight === el.clientHeight &&
+                    getComputedStyle(img).objectFit === "cover" && caption.offsetHeight === 39 &&
+                    caption.offsetTop + caption.offsetHeight === el.clientHeight &&
+                    glass.length === 5 && glass.every(part => getComputedStyle(part).backdropFilter.includes("blur(")) &&
+                    tag.offsetTop + tag.offsetHeight < caption.offsetTop && getComputedStyle(tag).fontWeight === "700";
+            }));
+            await card("B/Blue.safetensors").click();
             if (process.env.FUNCODE_SCREENSHOTS) await gallery.locator("output").waitFor({ state: "hidden" });
             await screenshot("gallery");
-            await card(sunset).locator("[data-action=use]").click();
+            await card("B/Blue.safetensors").locator("[data-action=cancel]").click();
+            await folder("A/");
+            await add(sunset);
+            await folder("");
             await gallery.locator("#added input").check();
             await frame();
             assert.equal(await gallery.locator(".funcode-gallery-card").count(), 3);
@@ -245,7 +325,16 @@ for (const vue of [false, true]) {
             for (const palette of ["light", "dark", initialPalette]) {
                 await switchPalette(palette);
                 await checkPalette(gallery.locator("dialog"), "--comfy-menu-bg");
-                await checkPalette(card(blue).locator(".filename"), "--node-header");
+                const caption = card(blue).locator(".filename");
+                const style = await caption.evaluate(el => {
+                    const css = getComputedStyle(el);
+                    const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+                    ctx.fillStyle = css.backgroundColor;
+                    ctx.fillRect(0, 0, 1, 1);
+                    return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], scheme: css.colorScheme };
+                });
+                assert.equal(style.scheme, palette);
+                assert.ok(style.alpha > 0 && style.alpha < 255);
             }
             await close();
             assert.deepEqual(await read(), before);

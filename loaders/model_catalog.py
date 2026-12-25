@@ -1,7 +1,7 @@
 """Read-only model discovery. The client names a registered model, never a media path."""
 
 import os
-from functools import lru_cache
+from functools import cmp_to_key, lru_cache
 from pathlib import Path
 import stat
 
@@ -15,6 +15,23 @@ TABS = {
 KINDS = frozenset(kind for group in TABS.values() for kind in group)
 PICTURES = (".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif")
 VIDEOS = (".mp4", ".webm", ".mov", ".mkv")
+
+
+def _windows_sort_key():
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    try:
+        compare = ctypes.WinDLL("shlwapi").StrCmpLogicalW
+    except (OSError, AttributeError):
+        return None
+    compare.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
+    compare.restype = ctypes.c_int
+    return cmp_to_key(compare)
+
+
+_logical_key = _windows_sort_key()
 
 
 def relative_name(value):
@@ -129,7 +146,16 @@ def list_models(tab):
                 seen.add(key)
                 items.append(dict(kind=kind, path=name, size=info.st_size,
                                   modified=info.st_mtime, video=video))
-    return {"items": items, "caseInsensitive": os.path.normcase("A") == "a"}
+    result = {"items": items, "caseInsensitive": os.path.normcase("A") == "a"}
+    if _logical_key is not None:
+        # Sort once on the system hosting the files. Filtering in the browser
+        # retains this order even when its locale differs from Explorer's.
+        items.sort(key=lambda item: (_logical_key(item["path"].rsplit("/", 1)[-1]),
+                                     item["kind"], _logical_key(item["path"])))
+        folders = {part for item in items for part in item["path"].split("/")[:-1]}
+        result["windowsOrder"] = True
+        result["folderNames"] = sorted(folders, key=_logical_key)
+    return result
 
 
 @lru_cache(maxsize=64)

@@ -100,8 +100,8 @@ export class VirtualImageGrid {
         this.schedule();
     }
 
-    resize() {
-        this.anchor ||= this.captureAnchor();
+    resize(anchor) {
+        this.anchor = anchor ?? this.anchor ?? this.captureAnchor();
         this.schedule();
     }
 
@@ -195,17 +195,22 @@ export class VirtualImageGrid {
         return { item, img, modified, buttons: Array.from(actions.children) };
     }
 
-    render() {
-        if (this.disposed) return;
-        const { width, height, selected, busy, recent, mtimes, version } = this.getState();
-        const gap = 15;
-        const availableWidth = Math.max(1, this.viewport.clientWidth - 10);
+    layout(availableWidth, gap = 15) {
+        const { width, height, recent } = this.getState();
         const minWidth = Math.max(120, width + 24);
         const columns = Math.max(1, Math.floor((availableWidth + gap) / (minWidth + gap)));
         const cardWidth = Math.max(minWidth, (availableWidth - (columns - 1) * gap) / columns);
         const cardHeight = height + (recent ? 86 : 50);
+        return { gap, columns, cardWidth, cardHeight };
+    }
+
+    render() {
+        if (this.disposed) return;
+        const { width, height, selected, busy, mtimes, version } = this.getState();
+        const availableWidth = Math.max(1, this.viewport.clientWidth - 10);
+        const { gap, columns, cardWidth, cardHeight } = this.layout(availableWidth);
         const stride = cardHeight + gap;
-        const anchor = this.anchor || (columns !== this.columns ? this.captureAnchor() : null);
+        const anchor = this.anchor || (columns !== this.columns || stride !== this.stride ? this.captureAnchor() : null);
         this.anchor = null;
         this.columns = columns;
         this.stride = stride;

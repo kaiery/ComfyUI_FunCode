@@ -137,6 +137,25 @@ class StackTests(unittest.TestCase):
                          ["checkpoints", "diffusion_models"])
         self.assertEqual(len(catalog.list_models("embeddings")["items"]), 1)
 
+    @unittest.skipUnless(catalog._logical_key, "Native name ordering requires Windows")
+    def test_explorer_order_uses_filename_before_directory(self):
+        expected = ["Z10/@Kook.pt", "Z2/@redbook.pt", "Z2/@小红书经典款.pt", "Z2/074.pt",
+                    "Z10/2020.pt", "Z2/Style 2.pt", "Z10/Style 2.pt", "Z2/Style 10.pt"]
+        for name in reversed(expected):
+            model = self.root / "embeddings" / name
+            model.parent.mkdir(parents=True, exist_ok=True)
+            model.touch()
+        result = catalog.list_models("embeddings")
+        self.assertTrue(result["windowsOrder"])
+        self.assertEqual([item["path"] for item in result["items"]], expected)
+        self.assertEqual(result["folderNames"], ["Z2", "Z10"])
+
+    def test_fallback_without_native_comparator(self):
+        with patch.object(catalog, "_logical_key", None):
+            result = catalog.list_models("loras")
+        self.assertFalse(result.get("windowsOrder"))
+        self.assertEqual({item["path"] for item in result["items"]}, {self.a, self.b})
+
     def test_still_fallback_refresh_and_no_preview(self):
         self.assertIsNone(preview.thumbnail(self.model, 128))
         folder = self.model.with_suffix("")

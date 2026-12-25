@@ -3,6 +3,20 @@ import { basename, kinds } from "./catalog.js";
 import { button, icon, playPreview } from "./media.js";
 
 export class ModelGrid extends VirtualImageGrid {
+    layout(availableWidth) {
+        // Start with the original full-width layout. Scale both dimensions
+        // together, including when the viewport fits fewer cards per row.
+        const base = super.layout(availableWidth, 10);
+        // Don't stretch a single remaining column into a landscape card.
+        const baseWidth = Math.min(base.cardWidth, base.cardHeight * 0.8);
+        const scale = Math.min(this.getState().scale, availableWidth / baseWidth);
+        const cardWidth = baseWidth * scale;
+        const cardHeight = base.cardHeight * scale;
+        const gap = Math.max(8, Math.round(base.gap * scale));
+        const columns = Math.max(1, Math.floor((availableWidth + gap) / (cardWidth + gap) + 1e-8));
+        return { gap, columns, cardWidth, cardHeight };
+    }
+
     createCard(key) {
         const state = this.getState();
         const model = state.index.get(key);

@@ -4,6 +4,7 @@ import { ModelGrid } from "./model_card.js";
 
 const tabs = { loras: "LoRA", checkpoints: "Checkpoint", embeddings: "Embedding" };
 const storageKey = tab => "FunCode.ModelGallery.v1." + tab;
+const scaleKey = storageKey("cardScale");
 
 function preferences(tab) {
     try {
@@ -34,6 +35,10 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
                     <select id="scope" aria-label="搜索范围">
                         <option value="current">当前目录</option><option value="all">全部目录</option>
                     </select>
+                    <label class="size">卡片大小
+                        <input id="size" type="range" min="75" max="175" step="5" value="100" aria-label="卡片大小">
+                    </label>
+                    <button id="reset-size" title="恢复默认卡片大小" aria-label="恢复默认卡片大小">100%</button>
                     <label id="added"><input type="checkbox">已添加</label>
                     <select id="order" aria-label="排序">
                         <option value="asc">名称 ↑</option><option value="desc">名称 ↓</option>
@@ -50,7 +55,12 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
     const dialog = get("dialog"), tree = get("#tree"), viewport = get("#viewport");
     const search = get("input[type=search]"), scope = get("#scope"), order = get("#order");
     const onlyAdded = get("#added input"), empty = get("#empty"), toast = get("output");
-    const state = { width: 168, height: 218, added: new Set(added), index: new Map(), busy: true };
+    const size = get("#size"), resetSize = get("#reset-size");
+    try { size.value = localStorage.getItem(scaleKey) || size.defaultValue; } catch { /* storage disabled */ }
+    const state = {
+        width: 168, height: 218, scale: size.valueAsNumber / 100,
+        added: new Set(added), index: new Map(), busy: true,
+    };
     let tab, directory, expanded, items, treeRoot, controller, closed = false;
     let toastTimer, searchTimer;
     function notice(message) {
@@ -93,6 +103,32 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
         onAction: act,
     });
     viewport.addEventListener("scroll", () => grid.stopHover(), { passive: true });
+    let sizeAnchor;
+    function resizeCards() {
+        resetSize.textContent = size.value + "%";
+        size.setAttribute("aria-valuetext", resetSize.textContent);
+        const scale = size.valueAsNumber / 100;
+        if (state.scale === scale) return;
+        // Reusing the same model throughout a drag avoids drifting back a
+        // few cards each time the column count changes.
+        sizeAnchor ??= grid.captureAnchor();
+        state.scale = scale;
+        grid.stopHover();
+        grid.resize(sizeAnchor);
+    }
+    function saveSize() {
+        sizeAnchor = null;
+        try { localStorage.setItem(scaleKey, size.value); } catch { /* storage disabled */ }
+    }
+    size.oninput = resizeCards;
+    size.onchange = saveSize;
+    size.onpointercancel = () => { sizeAnchor = null; };
+    resetSize.onclick = () => {
+        size.value = size.defaultValue;
+        resizeCards();
+        saveSize();
+    };
+    resizeCards();
 
     function drawTree() {
         const fragment = document.createDocumentFragment();
@@ -136,14 +172,14 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
         const global = scope.value === "all" && !!search.value.trim();
         const results = filterModels(items, {
             directory, query: search.value, global, order: order.value,
-            onlyAdded: tab === allowed && onlyAdded.checked, added: state.added,
+            onlyAdded: tab === allowed && onlyAdded.checked, added: state.added, windowsOrder: state.windowsOrder,
         });
         get("#location").textContent = global || directory === treeRoot.path ? "全部 " + tabs[tab]
             : directory.slice(0, -1).split("/").join("  /  ");
         get("#total").textContent = results.length.toLocaleString() + " 个模型";
         empty.textContent = results.length ? "" : items.length ? "没有匹配的模型" : "本类别暂无模型";
         grid.setFiles(results.map(keyOf), { preservePosition: false });
-        if (restore?.filename) grid.anchor = restore;
+        if (restore?.filename && (restore.index || restore.offset)) grid.anchor = restore;
     }
 
     function save() {
@@ -184,6 +220,7 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
             const response = await request("list", { tab }, current.signal);
             if (closed || controller !== current) return;
             items = response.items;
+            state.windowsOrder = response.windowsOrder;
             if (tab === allowed && response.caseInsensitive) {
                 const addedPaths = new Set([...state.added].map(path => path.toLowerCase()));
                 for (const { path } of items) {
@@ -191,7 +228,7 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
                 }
             }
             state.index = new Map(items.map(item => [keyOf(item), item]));
-            treeRoot = directoryTree(items, tab);
+            treeRoot = directoryTree(items, tab, response.folderNames);
             directory = prefs.directory && items.some(item => keyOf(item).startsWith(prefs.directory))
                 ? prefs.directory : treeRoot.path;
             expanded = new Set(prefs.expanded || [treeRoot.path]);

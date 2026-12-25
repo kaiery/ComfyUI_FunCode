@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { parseConfig, toggle, enabled, choose, adjust, moveRow } = require("../js/lora_stack/state.js");
-const { directoryTree, filterModels, keyOf, modelText } = require("../js/model_gallery/catalog.js");
+const { branches, directoryTree, filterModels, keyOf, modelText } = require("../js/model_gallery/catalog.js");
 
 const sample = { kind: "loras", path: "Krea2/1-写实/074_ncKR2_b0900.safetensors", modified: 30 };
 const items = [sample, { kind: "loras", path: "Krea2/Style 10.pt", modified: 20 },
@@ -35,6 +35,23 @@ test("scope, search words, date sort, natural order and only-added filter", () =
     assert.equal(result({ query: "074", global: true }).length, 2);
     assert.deepEqual(result({ query: "krea2\\1-写实 074", global: true }), [sample]);
     assert.deepEqual(result({ onlyAdded: true, added: new Set([items[2].path]) }).map(keyOf), ["loras/Krea2/Style 2.pt"]);
+});
+
+test("Windows name order survives search, reverse, added filtering and equal modification times", () => {
+    const names = ["@Kook", "@krea2-Cc-丰盈", "@krea2-Cc风情万种", "@krea2-Cc-天魔", "@redbook", "@小红书经典款",
+        "074_ncKR2", "2020sSci-FiRaw", "Style 2", "Style 10"];
+    const entries = names.map(name => ({ kind: "loras", path: "Krea2/" + name + ".pt", modified: 10 }));
+    const filter = extra => filterModels(entries, { directory: "loras/", query: "", windowsOrder: true, ...extra });
+    assert.deepEqual(filter({ order: "asc", query: "Cc" }), entries.slice(1, 4));
+    assert.deepEqual(filter({ order: "desc" }), [...entries].reverse());
+    assert.deepEqual(filter({ order: "new" }), entries);
+    const only = [entries[0], entries[3], entries[5]];
+    assert.deepEqual(filter({ onlyAdded: true, added: new Set(only.map(item => item.path)) }), only);
+    assert.equal(filter({})[0].path, "Krea2/@Kook.pt");
+    const tree = directoryTree(items, "loras", ["Other", "Krea2"]);
+    assert.deepEqual(branches(tree).map(b => b.name), ["Other", "Krea2"]);
+    const mixed = [entries[0], ...entries.slice(4)];
+    assert.deepEqual(filterModels([...mixed].reverse(), { directory: "loras/", query: "" }), mixed);
 });
 
 test("add only once, solo on a disabled row, reorder, replace missing and restore switches", () => {

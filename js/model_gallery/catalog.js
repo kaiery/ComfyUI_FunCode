@@ -9,13 +9,17 @@ export function modelText(item, weight = 1) {
     return basename(item.path);
 }
 
-const compare = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+// Non-Windows servers and older list endpoints use a natural, Latin-first fallback.
+const compare = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-export function directoryTree(items, tab) {
+export function directoryTree(items, tab, folderNames = []) {
+    const ranks = new Map(folderNames.map((name, index) => [name, index]));
     const root = { name: "全部", path: "", children: new Map(), count: items.length };
     const add = (parent, name) => {
         const path = parent.path + name + "/";
-        if (!parent.children.has(name)) parent.children.set(name, { name, path, children: new Map(), count: 0 });
+        if (!parent.children.has(name)) {
+            parent.children.set(name, { name, path, rank: ranks.get(name), children: new Map(), count: 0 });
+        }
         return parent.children.get(name);
     };
     for (const kind of tab === "checkpoints" ? ["checkpoints", "diffusion_models"] : [tab]) {
@@ -32,22 +36,22 @@ export function directoryTree(items, tab) {
 }
 
 export function branches(parent) {
-    return [...parent.children.values()].sort((a, b) => compare.compare(a.name, b.name));
+    return [...parent.children.values()].sort((a, b) => a.rank - b.rank || compare.compare(a.name, b.name));
 }
 
-export function filterModels(items, { directory, query, global, order, onlyAdded, added }) {
+export function filterModels(items, { directory, query, global, order, onlyAdded, added, windowsOrder }) {
     const words = query.trim().replaceAll("\\", "/").toLowerCase().split(/\s+/);
-    return items.filter(item => {
+    const matches = items.filter(item => {
         if (!(global && query.trim()) && !keyOf(item).startsWith(directory)) return false;
         if (onlyAdded && !added.has(item.path)) return false;
         const path = item.path.toLowerCase();
         return words.every(word => path.includes(word));
-    }).sort((a, b) => {
-        if (order === "new" || order === "old") {
-            const diff = a.modified - b.modified;
-            if (diff) return order === "new" ? -diff : diff;
-        }
-        const diff = compare.compare(basename(a.path), basename(b.path)) || compare.compare(keyOf(a), keyOf(b));
-        return order === "desc" ? -diff : diff;
     });
+    if (!windowsOrder) {
+        matches.sort((a, b) => compare.compare(a.path.split("/").at(-1), b.path.split("/").at(-1))
+            || compare.compare(keyOf(a), keyOf(b)));
+    }
+    if (order === "new") return matches.sort((a, b) => b.modified - a.modified);
+    if (order === "old") return matches.sort((a, b) => a.modified - b.modified);
+    return order === "desc" ? matches.reverse() : matches;
 }
