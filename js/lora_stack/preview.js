@@ -1,9 +1,10 @@
 import { mediaUrl, playPreview } from "../model_gallery/media.js";
-import { basename } from "../model_gallery/catalog.js";
+import { label } from "../model_gallery/catalog.js";
 
 export class FloatingPreview {
     schedule(row, item, info, version) {
         this.hide();
+        this.row = row;
         this.timer = setTimeout(() => {
             if (!row.isConnected || info.error) return;
             const host = document.createElement("div");
@@ -12,13 +13,21 @@ export class FloatingPreview {
             const root = host.attachShadow({ mode: "open" });
             root.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css", import.meta.url).href}">
                 <div class="popover"><div class="preview"><img alt="暂无预览"></div>
-                <strong></strong><span class="path"></span><span class="meta"></span><div class="words"></div></div>`;
+                <div class="details">
+                    <div class="path"><span></span><strong></strong></div>
+                    <div class="meta"><strong></strong><span></span></div>
+                    <div class="words"></div>
+                </div></div>`;
             const get = selector => root.querySelector(selector);
-            get("strong").textContent = basename(item.path);
-            get(".path").textContent = item.path;
-            const base = info.base || (item.path.includes("/") ? item.path.split("/")[0] + "（目录）" : "");
-            get(".meta").textContent = [base, (info.size / 1048576).toFixed(1) + " MB"].filter(Boolean).join(" · ");
-            get(".words").textContent = info.triggers.join(", ") || "未记录触发词";
+            const path = label(item.path);
+            const start = path.lastIndexOf("/") + 1;
+            get(".path span").textContent = path.slice(0, start);
+            get(".path strong").textContent = path.slice(start);
+            get(".meta strong").textContent = info.base;
+            get(".meta span").textContent = (info.base ? " · " : "") + (info.size / 1048576).toFixed(1) + " MB";
+            const words = get(".words");
+            words.textContent = info.triggers.join(", ") || "暂无触发词";
+            words.classList.toggle("no-words", !info.triggers.length);
             const rect = row.getBoundingClientRect();
             const position = () => {
                 if (this.host !== host) return;
@@ -48,6 +57,6 @@ export class FloatingPreview {
         this.observer?.disconnect();
         this.stop?.();
         this.host?.remove();
-        this.stop = this.host = this.observer = null;
+        this.row = this.stop = this.host = this.observer = null;
     }
 }

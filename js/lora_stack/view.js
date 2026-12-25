@@ -1,4 +1,4 @@
-import { button, copyText, icon, mediaUrl, request } from "../model_gallery/media.js";
+import { button, copyText, icon, request } from "../model_gallery/media.js";
 import { label, modelText } from "../model_gallery/catalog.js";
 import { openModelGallery } from "../model_gallery/gallery.js";
 import { adjust, choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
@@ -25,7 +25,7 @@ export class StackPanel {
                     <label title="全部启用或禁用"><input type="checkbox" aria-label="全部启用或禁用">
                         <span class="count"></span> 已启用</label>
                     <button class="solo" hidden title="退出单独启用，恢复原开关">Solo ×</button>
-                    <button class="open">${icon("plus")}选择 LoRA</button>
+                    <button class="open">${icon("gallery")}选择 LoRA</button>
                 </header>
                 <div class="content" tabindex="0" aria-label="LoRA 列表">
                     <div class="external" hidden></div>
@@ -76,6 +76,15 @@ export class StackPanel {
         this.changed?.(this.value);
     }
 
+    remove(path) {
+        const index = this.state.rows.findIndex(row => row.path === path);
+        if (index < 0) return false;
+        this.state.rows.splice(index, 1);
+        if (this.state.solo === path) this.state.solo = null;
+        this.commit();
+        return true;
+    }
+
     open(replacing) {
         this.preview.hide();
         this.closeGallery?.();
@@ -83,6 +92,7 @@ export class StackPanel {
             added: this.state.rows.map(row => row.path),
             replacing,
             onRefresh: () => this.refresh(),
+            onRemove: path => this.remove(path),
             onUse: path => {
                 if (!choose(this.state, path, replacing)) return false;
                 this.commit();
@@ -98,20 +108,24 @@ export class StackPanel {
     }
 
     async fetchInfo(entry) {
-        const { el, path, image } = entry;
+        const { el, path } = entry;
         entry.abort?.abort();
         const abort = entry.abort = new AbortController();
         const item = itemFor(entry);
         entry.info = null;
         el.classList.remove("missing", "failed");
         el.querySelector(".name").title = path;
-        image.style.visibility = "hidden";
         try {
             const info = await request("info", item, abort.signal);
             if (abort.signal.aborted) return;
-            entry.info = info;
-            image.src = mediaUrl(item, "64", this.version);
-            el.classList.toggle("video", info.video);
+            const folder = path.includes("/") ? path.split("/")[0] : "";
+            // Keep folder spelling when the metadata differs only in case.
+            const base = !info.base || info.base.toLowerCase() === folder.toLowerCase() ? folder : info.base;
+            entry.info = { ...info, base };
+            if (base) {
+                const source = info.base ? "来自模型元数据" : "由一级目录推断";
+                el.querySelector(".name").title = `${path}\n基础模型 ${base}（${source}）`;
+            }
             if (el.matches(":hover")) this.hover(entry);
         } catch (err) {
             if (abort.signal.aborted) return;
@@ -121,7 +135,7 @@ export class StackPanel {
     }
 
     hover(entry) {
-        if (!entry.info || this.list.querySelector(".dragging") || entry.el.querySelector("input[type=number]:focus")) return;
+        if (!entry.info || this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
         this.preview.schedule(entry.el, itemFor(entry), entry.info, this.version);
     }
 
@@ -132,14 +146,13 @@ export class StackPanel {
         el.innerHTML = `
             ${button("drag", "drag", "拖动排序或使用上下方向键")}
             <input type="checkbox" title="启用 · Alt 单击单独启用或恢复">
-            <div class="thumb">${icon("image")}<img alt="" loading="lazy" decoding="async"><span>${icon("play")}</span></div>
             <div class="name"><span></span><small class="zero">零权重 · 跳过</small>
                 <button data-action="replace">缺失 · 重新定位</button>
                 <button data-action="retry">读取失败 · 重试</button>
             </div>
             <div class="weight">
                 ${button("minus", "left", "减小权重 · " + weightTip)}
-                <input type="number" min="-100" max="100" step="any" aria-label="模型权重" title="输入权重 · 双击重置为 1.0">
+                <input type="number" min="-100" max="100" step="any" aria-label="模型权重" title="输入权重 · 聚焦后滚轮 ±0.05 · 双击重置为 1.0">
                 ${button("plus", "right", "增大权重 · " + weightTip)}
             </div>
             <div class="actions">
@@ -148,13 +161,13 @@ export class StackPanel {
             </div>`;
         const check = el.querySelector("input[type=checkbox]");
         const input = el.querySelector("input[type=number]");
-        const image = el.querySelector("img");
-        image.onload = () => { image.style.visibility = "visible"; };
-        image.onerror = () => { image.style.visibility = "hidden"; };
-        const entry = { el, path, check, input, image };
+        const entry = { el, path, check, input };
         check.setAttribute("aria-label", "启用 " + label(path));
         el.querySelector(".name span").textContent = label(path);
-        el.onpointerenter = event => { if (event.pointerType !== "touch") this.hover(entry); };
+        // A click or weight change hides the preview without leaving the row.
+        el.onpointerenter = el.onpointermove = el.onpointerup = event => {
+            if (event.pointerType !== "touch" && !event.buttons) this.hover(entry);
+        };
         el.onpointerleave = () => this.preview.hide();
         check.onclick = event => {
             toggle(this.state, entry.row, event.altKey);
@@ -167,6 +180,15 @@ export class StackPanel {
             }
         };
         input.onblur = () => { input.value = formatWeight(entry.row.weight); };
+        input.addEventListener("wheel", event => {
+            if (this.root.activeElement !== input || !event.deltaY) return;
+            event.preventDefault();
+            const weight = adjust(entry.row.weight, -Math.sign(event.deltaY), event);
+            input.value = formatWeight(weight);
+            if (weight === entry.row.weight) return;
+            entry.row.weight = weight;
+            this.commit();
+        }, { passive: false });
         input.onkeydown = event => {
             if (event.key === "Enter" || event.key === "Escape") input.blur();
         };
@@ -182,10 +204,8 @@ export class StackPanel {
             const row = entry.row;
             if (action === "minus" || action === "plus") {
                 row.weight = adjust(row.weight, action === "plus" ? 1 : -1, event);
-            } else if (action === "remove") {
-                this.state.rows = this.state.rows.filter(item => item !== row);
-                if (this.state.solo === row.path) this.state.solo = null;
-            } else if (action === "replace") return this.open(row.path);
+            } else if (action === "remove") return this.remove(row.path);
+            else if (action === "replace") return this.open(row.path);
             else if (action === "retry") return this.fetchInfo(entry);
             else if (action === "copy") {
                 const ok = await copyText(modelText(itemFor(row), row.weight), document.body);

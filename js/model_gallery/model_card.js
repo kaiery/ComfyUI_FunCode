@@ -38,7 +38,7 @@ export class ModelGrid extends VirtualImageGrid {
             <span class="added">${icon("tick")}已添加</span>
             ${model.video ? `<span class="movie">${icon("play")}</span>` : ""}
             <div class="confirm" hidden>
-                <button data-action="use" class="primary">使用</button>
+                <button class="primary"></button>
                 <button data-action="cancel">取消</button>
             </div>
             <div class="filename"></div>`;
@@ -73,7 +73,12 @@ export class ModelGrid extends VirtualImageGrid {
             const model = index.get(key);
             const chosen = model.kind === "loras" && added.has(model.path);
             card.item.classList.toggle("chosen", chosen);
-            card.confirm.hidden = key !== pending || chosen;
+            card.confirm.hidden = key !== pending;
+            if (key === pending) {
+                const primary = card.confirm.querySelector(".primary");
+                primary.dataset.action = chosen ? "remove" : "use";
+                primary.textContent = chosen ? "移除" : "使用";
+            }
         }
     }
 

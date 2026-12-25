@@ -41,6 +41,7 @@ export function moveRow(rows, from, to) {
 }
 
 export function adjust(value, direction, event) {
-    const step = event.ctrlKey || event.metaKey ? 0.01 : event.shiftKey ? 0.1 : 0.5;
+    const step = event.type === "wheel" ? 0.05
+        : event.ctrlKey || event.metaKey ? 0.01 : event.shiftKey ? 0.1 : 0.5;
     return Math.min(100, Math.max(-100, Number((value + step * direction).toFixed(10))));
 }

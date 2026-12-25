@@ -114,6 +114,25 @@ class StackTests(unittest.TestCase):
                                                encoding="utf-8")
         self.assertEqual(metadata.read_metadata(self.model)[0], ["blue sky", "ocean"])
 
+    def test_placeholder_words_are_skipped_in_previews_and_stack_output(self):
+        self.model.with_suffix(".metadata.json").write_text(json.dumps({
+            "base_model": "Null", "civitai": {"trainedWords": ["无", "NONE", "Null"]},
+        }), encoding="utf-8")
+        self.assertEqual(metadata.read_metadata(self.model), (["light", "Blue"], "Tiny"))
+        write_lora(self.model, "None")
+        examples = self.model.with_suffix("")
+        examples.mkdir()
+        (examples / "example.txt").write_text("triggerWord: 触发词：无", encoding="utf-8")
+        self.assertEqual(metadata.read_metadata(self.model), ([], "Tiny"))
+        _, words, tags = node().apply_stack(tiny_model(), [(self.a, 1, 0)])["result"]
+        self.assertEqual(words, "")
+        self.assertEqual(tags, "<lora:A/蓝色:1>")
+        self.model.with_suffix(".trigger.txt").write_text(
+            "暂无触发词, 无袖, null, Null style, NONE, 无袖, Sky", encoding="utf-8")
+        self.assertEqual(metadata.read_metadata(self.model)[0], ["无袖", "Null style", "Sky"])
+        _, words, _ = node().apply_stack(tiny_model(), [(self.a, 1, 0), (self.b, 1, 0)])["result"]
+        self.assertEqual(words, "无袖, Null style, Sky, blue, vivid")
+
     def test_invalid_paths_and_wrong_categories(self):
         for path in ("../a.pt", "a/../../a.pt", "C:\\input\\a.pt", "/a.pt", "\\\\host\\a.pt",
                      "a/.. /b.pt", ".git/a.pt", "a.jpg", "file.pt:x", ""):

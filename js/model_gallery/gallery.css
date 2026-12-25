@@ -235,10 +235,11 @@ input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
 .funcode-gallery-card:not(.chosen) .added { display: none; }
 .confirm { position: absolute; inset: 0; justify-content: center; gap: 8px; background: #090c128c; }
 .confirm button { background: var(--fc-panel); color: var(--fc-text); padding: 0 14px; box-shadow: 0 2px 8px #1115; }
-.confirm .primary { background: var(--fc-primary); color: var(--primary-fg, HighlightText); font-weight: 600; }
+.confirm .primary { --action-bg: var(--mark); background: var(--action-bg); color: white; font-weight: 600; }
+.confirm [data-action=remove] { --action-bg: #b42332; }
 .confirm .primary:hover:enabled {
-    background: color-mix(in srgb, var(--fc-primary) 88%, var(--fc-text));
-    color: var(--primary-fg, HighlightText);
+    background: color-mix(in srgb, var(--action-bg) 88%, black);
+    color: white;
 }
 output {
     position: absolute;

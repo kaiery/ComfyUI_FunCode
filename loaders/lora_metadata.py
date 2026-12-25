@@ -8,6 +8,9 @@ from .model_catalog import samples, stamp
 
 MAX_TEXT = 512 * 1024
 MAX_HEADER = 8 * 1024 * 1024
+EMPTY_VALUES = frozenset({"", "无", "暂无", "none", "null", "n/a"})
+EMPTY_WORDS = EMPTY_VALUES | {"无触发词", "暂无触发词", "未记录触发词"}
+EMPTY_BASES = EMPTY_VALUES | {"unknown", "未知"}
 LABEL = re.compile(r"^(?:(?:trigger[_ ]?(?:words?|phrase)|activation[_ ]?words?|触发词|激活词)\s*[:：=]\s*)+", re.I)
 
 
@@ -17,8 +20,9 @@ def unique_words(values):
         if isinstance(value, str):
             for token in re.split(r"[,，\r\n]+", value):
                 word = LABEL.sub("", token.strip()).strip()
-                if word:
-                    result.setdefault(word.casefold(), word)
+                key = word.casefold()
+                if key not in EMPTY_WORDS:
+                    result.setdefault(key, word)
     return list(result.values())
 
 
@@ -77,7 +81,7 @@ def read_metadata(model):
     base = next((value.strip() for value in (
         data.get("base_model"), data.get("baseModel"), civitai.get("baseModel"),
         header.get("ss_base_model_version"), header.get("modelspec.architecture"),
-    ) if isinstance(value, str) and value.strip().lower() not in ("", "unknown", "none")), "")
+    ) if isinstance(value, str) and value.strip().casefold() not in EMPTY_BASES), "")
     for record, keys in (
         (civitai, ("trainedWords",)),
         (data, ("trainedWords", "trigger_words", "triggerWords", "trigger_word", "triggerWord")),

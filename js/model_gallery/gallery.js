@@ -14,7 +14,7 @@ function preferences(tab) {
     }
 }
 
-export function openModelGallery({ added, onUse, onRefresh, replacing, allowed = "loras" }) {
+export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing, allowed = "loras" }) {
     const host = document.createElement("div");
     host.className = "funcode-model-gallery";
     const root = host.attachShadow({ mode: "open" });
@@ -47,7 +47,7 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
                     ${button("refresh", "refresh", "刷新模型列表")}
                 </div>
                 <div class="summary"><span id="location"></span><span id="total"></span><span id="mode"></span></div>
-                <div class="results"><div id="viewport"></div><div id="empty" role="status"></div></div>
+                <div class="results"><div id="viewport" tabindex="-1" aria-label="模型列表"></div><div id="empty" role="status"></div></div>
             </main>
             <output hidden></output>
         </dialog>`;
@@ -59,7 +59,8 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
     try { size.value = localStorage.getItem(scaleKey) || size.defaultValue; } catch { /* storage disabled */ }
     const state = {
         width: 168, height: 218, scale: size.valueAsNumber / 100,
-        added: new Set(added), index: new Map(), busy: true,
+        // Map catalog spelling to the exact path saved in the workflow.
+        added: new Map(added.map(path => [path, path])), index: new Map(), busy: true,
     };
     let tab, directory, expanded, items, treeRoot, controller, closed = false;
     let toastTimer, searchTimer;
@@ -73,8 +74,15 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
     function select(key) {
         const item = state.index.get(key);
         if (item.kind !== allowed) return notice("此类别仅供浏览和复制");
-        if (state.added.has(item.path)) return notice("已在列表中");
+        if (state.added.has(item.path) && (replacing || !onRemove)) return notice("已在列表中");
         state.pending = state.pending === key ? null : key;
+        grid.updateCards();
+    }
+
+    function dismissConfirmation() {
+        // Buttons hide and virtual cards can be recycled. Keep Escape in the dialog.
+        viewport.focus({ preventScroll: true });
+        state.pending = null;
         grid.updateCards();
     }
 
@@ -86,14 +94,19 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
             if (!closed) notice(ok ? "已复制模型信息" : "复制失败，请检查剪贴板权限");
             return;
         }
-        if (action === "use" && key === state.pending && item.kind === allowed && !state.added.has(item.path)) {
+        if (key !== state.pending || item.kind !== allowed) return;
+        if (action === "use" && !state.added.has(item.path)) {
             if (!onUse(item.path)) return notice("已在列表中");
-            state.added.add(item.path);
+            state.added.set(item.path, item.path);
             if (replacing) return close();
             notice("已添加 · 可继续选择");
+        } else if (action === "remove" && !replacing && onRemove && state.added.has(item.path)) {
+            if (!onRemove(state.added.get(item.path))) return notice("未能从当前列表移除");
+            state.added.delete(item.path);
+            notice("已从当前 LoRA 栈移除");
         }
-        state.pending = null;
-        grid.updateCards();
+        dismissConfirmation();
+        if (action === "remove" && onlyAdded.checked) apply(grid.captureAnchor());
     }
 
     const grid = new ModelGrid(viewport, {
@@ -221,11 +234,10 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
             if (closed || controller !== current) return;
             items = response.items;
             state.windowsOrder = response.windowsOrder;
-            if (tab === allowed && response.caseInsensitive) {
-                const addedPaths = new Set([...state.added].map(path => path.toLowerCase()));
-                for (const { path } of items) {
-                    if (addedPaths.has(path.toLowerCase())) state.added.add(path);
-                }
+            if (tab === allowed && response.caseInsensitive && state.added.size) {
+                const catalog = new Map(items.map(({ path }) => [path.toLowerCase(), path]));
+                state.added = new Map([...state.added.values()].map(path =>
+                    [catalog.get(path.toLowerCase()) ?? path, path]));
             }
             state.index = new Map(items.map(item => [keyOf(item), item]));
             treeRoot = directoryTree(items, tab, response.folderNames);
@@ -265,10 +277,8 @@ export function openModelGallery({ added, onUse, onRefresh, replacing, allowed =
     for (const control of [onlyAdded, order, scope]) control.onchange = () => apply();
     dialog.oncancel = event => {
         event.preventDefault();
-        if (state.pending) {
-            state.pending = null;
-            grid.updateCards();
-        } else close();
+        if (state.pending) dismissConfirmation();
+        else close();
     };
     dialog.addEventListener("keydown", event => event.stopPropagation());
     dialog.addEventListener("wheel", event => event.stopPropagation());

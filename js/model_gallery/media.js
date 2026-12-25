@@ -1,7 +1,7 @@
 import { api } from "../../../scripts/api.js";
 
 const icons = {
-    plus: "M12 5v14M5 12h14",
+    gallery: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17.5h7M17.5 14v7",
     close: "M6 6l12 12M18 6 6 18",
     drag: "M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1",
     copy: "M9 9h11v12H9zM15 5V3H4v12h1",

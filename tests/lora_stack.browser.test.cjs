@@ -144,6 +144,43 @@ for (const vue of [false, true]) {
             });
         });
 
+        await t.test("Escape closes after use, remove or cancel, and dismisses a pending confirmation first", async () => {
+            const escapeAndCheck = async count => {
+                assert.equal(await gallery.count(), 1);
+                await page.keyboard.press("Escape");
+                await gallery.waitFor({ state: "detached" });
+                assert.equal((await read()).config.rows.length, count);
+            };
+            await open();
+            await add(blue);
+            await escapeAndCheck(1);
+
+            await open();
+            await card(blue).click();
+            await card(blue).locator("[data-action=remove]").click();
+            await escapeAndCheck(0);
+
+            await open();
+            await card(blue).click();
+            await card(blue).locator("[data-action=cancel]").click();
+            await escapeAndCheck(0);
+
+            await open();
+            await card(blue).click();
+            await card(blue).locator("[data-action=use]").focus();
+            await page.keyboard.press("Escape");
+            await card(blue).locator(".confirm").waitFor({ state: "hidden" });
+            await escapeAndCheck(0);
+
+            await open();
+            await add(blue);
+            await gallery.locator("#added input").check();
+            await card(blue).click();
+            await card(blue).locator("[data-action=remove]").click();
+            await card(blue).waitFor({ state: "detached" });
+            await escapeAndCheck(0);
+        });
+
         await t.test("virtual gallery, nested counts, directory and global filtering, refresh and remember", async () => {
             await open();
             await card(blue).waitFor();
@@ -267,8 +304,22 @@ for (const vue of [false, true]) {
             assert.equal(await rows.count(), 0);
             await add(blue);
             await card(blue).click();
+            const remove = card(blue).locator("[data-action=remove]");
+            assert.equal(await remove.innerText(), "移除");
+            assert.equal(await remove.evaluate(el => getComputedStyle(el).color), "rgb(255, 255, 255)");
+            await card(blue).locator("[data-action=cancel]").click();
             assert.equal(await card(blue).locator(".confirm").isVisible(), false);
             assert.equal(await rows.count(), 1);
+            await card(blue).click();
+            await page.keyboard.press("Escape");
+            await card(blue).locator(".confirm").waitFor({ state: "hidden" });
+            assert.ok(await card(blue).locator(".added").isVisible());
+            await card(blue).click();
+            await remove.click();
+            assert.equal(await rows.count(), 0);
+            assert.equal(await card(blue).locator(".added").isVisible(), false);
+            assert.equal(await card(blue).evaluate(el => el.classList.contains("chosen")), false);
+            await add(blue);
             await add(clip);
             assert.ok(await card(blue).locator(".added").isVisible());
             assert.ok(await card(blue).evaluate(el => {
@@ -282,6 +333,16 @@ for (const vue of [false, true]) {
                     tag.offsetTop + tag.offsetHeight < caption.offsetTop && getComputedStyle(tag).fontWeight === "700";
             }));
             await card("B/Blue.safetensors").click();
+            const use = card("B/Blue.safetensors").locator("[data-action=use]");
+            const colors = el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color];
+            const addedColors = await card(blue).locator(".added").evaluate(colors);
+            assert.deepEqual(await use.evaluate(colors), addedColors);
+            assert.equal(addedColors[1], "rgb(255, 255, 255)");
+            await use.hover();
+            const [hoverBg, hoverText] = await use.evaluate(colors);
+            assert.equal(hoverText, addedColors[1]);
+            assert.notEqual(hoverBg, addedColors[0]);
+            await gallery.locator("#location").hover();
             if (process.env.FUNCODE_SCREENSHOTS) await gallery.locator("output").waitFor({ state: "hidden" });
             await screenshot("gallery");
             await card("B/Blue.safetensors").locator("[data-action=cancel]").click();
@@ -294,14 +355,119 @@ for (const vue of [false, true]) {
             await close();
             await frame();
             assert.equal(await rows.count(), 3);
+            assert.equal(await rows.locator("img, .thumb").count(), 0);
             assert.deepEqual(await rows.first().evaluate(el => [
-                el.offsetHeight, el.querySelector(".thumb").offsetWidth, el.querySelector(".thumb").offsetHeight,
+                el.offsetHeight,
                 el.querySelector(".weight").offsetHeight, el.querySelector("[type=checkbox]").offsetHeight,
                 el.querySelector(".actions button").offsetHeight, el.querySelector("[data-action=drag]").offsetHeight,
-            ]), [46, 42, 42, 23, 13, 20, 30]);
+            ]), [36, 22, 13, 16, 30]);
             assert.equal(await host.locator("header").evaluate(el => el.offsetHeight), 31);
-            assert.equal(await host.locator(".content").evaluate(el => el.clientHeight), 3 * 46 + 6);
+            assert.equal(await host.locator(".content").evaluate(el => el.clientHeight), 3 * 36 + 6);
+            assert.deepEqual(await host.evaluate(el => {
+                const outer = el.getBoundingClientRect();
+                const inner = el.shadowRoot.querySelector("section").getBoundingClientRect();
+                return [inner.left - outer.left, inner.top - outer.top,
+                    outer.right - inner.right, outer.bottom - inner.bottom].map(Math.round);
+            }), [5, 5, 5, 5]);
+        });
+
+        await t.test("removing a solo LoRA in the added filter updates the stack and keeps the gallery open", async () => {
+            const before = await read();
+            await rows.last().locator("input[type=checkbox]").click({ modifiers: ["Alt"] });
+            assert.equal((await read()).config.solo, sunset);
+            await open();
+            await gallery.locator("#added input").check();
+            await card(sunset).click();
+            await card(sunset).locator("[data-action=remove]").click();
+            await card(sunset).waitFor({ state: "detached" });
+            assert.equal(await gallery.locator("#total").textContent(), "2 个模型");
+            assert.equal(await host.locator(".count").textContent(), "2 / 2");
+            const after = await read();
+            assert.equal(after.config.solo, null);
+            assert.deepEqual(after.config.rows, before.config.rows.slice(0, 2));
+            assert.deepEqual(after.saved, after.config);
+            assert.equal(after.height, before.height - 36);
+            await gallery.locator("#added input").uncheck();
+            await gallery.locator("input[type=search]").fill("晚霞");
+            await add(sunset);
+            await close();
+            await frame();
+            assert.deepEqual(await read(), before);
+        });
+
+        await t.test("compact weight fits 99.99 and leaves room for the model path", async () => {
+            const row = rows.first(), input = row.locator(".weight input");
+            await input.fill("99.99");
+            await input.press("Enter");
+            assert.equal((await read()).config.rows[0].weight, 99.99);
+            assert.ok(await input.evaluate(el => el.scrollWidth === el.clientWidth && el.parentElement.offsetWidth <= 62));
+            const nameWidth = await row.locator(".name").evaluate(el => el.clientWidth);
+            assert.ok(nameWidth >= await row.evaluate(el => el.clientWidth - 132));
+            await row.hover();
+            assert.equal(await row.locator(".name").evaluate(el => el.clientWidth), nameWidth);
+            await input.dblclick();
+            await input.press("Enter");
+            await host.locator("header").hover();
+            assert.equal((await read()).config.rows[0].weight, 1);
             assert.deepEqual((await read()).config.rows.map(r => r.path), [blue, clip, sunset]);
+        });
+
+        await t.test("focused weight wheel adjusts by 0.05 without snapping manual decimals or zooming", async () => {
+            const input = rows.first().locator(".weight input");
+            const scale = await page.evaluate(() => editor.canvas.ds.scale);
+            await input.click();
+            await input.fill("0.6");
+            const roll = async (delta, expected) => {
+                await page.mouse.wheel(0, delta);
+                await page.waitForFunction(value => stackNode().widgets[0].stackPanel.state.rows[0].weight === value, expected);
+                assert.equal(Number(await input.inputValue()), expected);
+                const { saved, config } = await read();
+                assert.equal(saved.rows[0].weight, expected);
+                assert.equal(config.rows[0].weight, expected);
+            };
+            await roll(-120, 0.65);
+            await roll(120, 0.6);
+            await input.fill("0.03");
+            await roll(100, -0.02);
+            assert.equal(await page.evaluate(() => editor.canvas.ds.scale), scale);
+            await input.fill("1");
+            await input.press("Enter");
+            await host.locator("header").hover();
+        });
+
+        await t.test("focused weights allow same-row and repeat hover without restarting video", async () => {
+            const row = rows.first(), input = row.locator(".weight input");
+            const toggle = row.locator("input[type=checkbox]");
+            const image = preview.locator("img:visible");
+            await toggle.uncheck();
+            await input.click();
+            await image.waitFor();
+            await input.fill("0.9");
+            await row.locator(".name").hover();
+            await image.waitFor();
+            assert.equal(await preview.locator(".path").textContent(), "A/Blue");
+            await input.hover();
+            await page.mouse.wheel(0, 100);
+            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[0].weight === 0.85);
+            await row.locator(".name").hover();
+            await image.waitFor();
+            await host.locator("header").hover();
+            await preview.waitFor({ state: "detached" });
+            await row.hover();
+            await image.waitFor();
+            assert.ok(await input.evaluate(el => el.matches(":focus")));
+            assert.equal((await read()).config.rows[0].weight, 0.85);
+            await input.fill("1");
+            await toggle.check();
+
+            const clipRow = rows.nth(1);
+            await clipRow.locator(".weight input").click();
+            const video = await preview.locator("video:visible").elementHandle();
+            await clipRow.locator(".name").hover();
+            assert.ok(await video.evaluate(el => el.isConnected && !el.paused));
+            await clipRow.locator(".weight input").press("Enter");
+            await host.locator("header").hover();
+            await preview.waitFor({ state: "detached" });
         });
 
         await t.test("live palette changes reach rows, controls, open preview and gallery without changing the stack", async () => {
@@ -396,13 +562,20 @@ for (const vue of [false, true]) {
             await rows.nth(1).hover();
             await preview.locator("video:visible").waitFor();
             assert.equal(Math.round((await preview.locator("video").boundingBox()).height), 325);
+            assert.equal(await preview.locator(".path").textContent(), "B/Clip");
+            assert.equal(await preview.locator(".path strong").textContent(), "Clip");
+            assert.equal(await preview.locator(".meta strong").textContent(), "Tiny");
             assert.match(await preview.locator(".words").textContent(), /light, Clip/);
-            assert.ok(await rows.evaluateAll(list => list.every(row => row.querySelector("img").naturalWidth > 0)));
+            // The video may start playing before its fallback image has decoded.
+            assert.ok(await preview.locator("img").evaluate(async img => {
+                await img.decode();
+                return img.naturalWidth > 0;
+            }));
             const b = await host.boundingBox(), pop = await preview.boundingBox();
             await screenshot("stack", { x: b.x - 25, y: Math.max(0, pop.y - 10),
                 width: pop.x + pop.width - b.x + 35, height: pop.height + 20 });
             const handle = await rows.first().locator("[data-action=drag]").boundingBox();
-            await drag(handle.x + 7, handle.y + 8, 0, 103);
+            await drag(handle.x + 7, handle.y + 8, 0, 85);
             assert.equal(await preview.count(), 0);
             assert.deepEqual((await read()).config.rows.map(r => r.path), [clip, sunset, blue]);
         });
@@ -412,7 +585,7 @@ for (const vue of [false, true]) {
                 const source = editor.graph._nodes.find(n => n.comfyClass === "FunCodeTinySource");
                 source.connect(1, stackNode(), 1);
             });
-            const run = async tags => {
+            const run = async (tags, checkTriggers = false) => {
                 await page.evaluate(async () => {
                     window.outputs = {};
                     for (const i of [3, 4]) {
@@ -425,9 +598,12 @@ for (const vue of [false, true]) {
                     }
                     await editor.queuePrompt(0, 1);
                 });
-                await page.waitForFunction(tags => window.outputs[4] === tags, tags);
+                // PreviewAny nodes can finish in either order.
+                await page.waitForFunction(({ tags, checkTriggers }) =>
+                    window.outputs[4] === tags && (!checkTriggers || window.outputs[3] !== undefined),
+                    { tags, checkTriggers });
             };
-            await run("<lora:B/Clip:1> <lora:A/子目录/晚霞 v1.1:1> <lora:A/Blue:-0.35>");
+            await run("<lora:B/Clip:1> <lora:A/子目录/晚霞 v1.1:1> <lora:A/Blue:-0.35>", true);
             assert.equal(await page.evaluate(() => outputs[3]), "light, Clip, 晚霞 v1.1, Blue");
             await host.locator(".external").waitFor();
             assert.match(await host.locator(".external").textContent(), /内部覆盖/);
@@ -482,6 +658,8 @@ for (const vue of [false, true]) {
                 w.value = JSON.stringify(data);
             });
             await rows.first().locator("[data-action=replace]").click();
+            await card(blue).click();
+            assert.equal(await card(blue).locator(".confirm").isVisible(), false);
             await add(clip);
             assert.equal(await gallery.count(), 0);
             assert.equal((await read()).config.rows[0].weight, 0.5);
@@ -510,9 +688,21 @@ for (const vue of [false, true]) {
                 heights.push(await page.evaluate(() => stackNode().size[1]));
             }
             await close();
-            assert.deepEqual(heights.map(h => h - heights[0]), [0, 46, 92, 138, 184, 230, 230]);
+            assert.deepEqual(heights.map(h => h - heights[0]), [0, 36, 72, 108, 144, 180, 180]);
             const overflow = await host.locator(".content").evaluate(el => el.scrollHeight - el.clientHeight);
-            assert.equal(overflow, 46);
+            assert.equal(overflow, 36);
+            const content = host.locator(".content");
+            await content.evaluate(el => { el.scrollTop = 0; });
+            const weight = rows.nth(1).locator(".weight input");
+            await weight.hover();
+            await page.mouse.wheel(0, 100);
+            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.content.scrollTop === 36);
+            assert.equal((await read()).config.rows[1].weight, 1);
+            await weight.click();
+            await page.mouse.wheel(0, -100);
+            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[1].weight === 1.05);
+            assert.equal(await content.evaluate(el => el.scrollTop), 36);
+            await weight.press("Enter");
             await page.evaluate(async () => {
                 await reopen(structuredClone(editor.graph.serialize()));
                 editor.canvas.ds.scale = 0.8;
@@ -525,6 +715,39 @@ for (const vue of [false, true]) {
             assert.equal(Math.round((await preview.locator("img").boundingBox()).height), 325);
             await host.locator(".content").evaluate(el => { el.scrollTop = 40; });
             await preview.waitFor({ state: "detached" });
+        });
+        await t.test("hover details merge the path and name, preserve metadata priority and explain fallback", async () => {
+            const samples = [
+                ["Krea2/Style/model.v2", "krea2", "Krea2", "模型元数据"],
+                ["Krea2/Style/model.v3", "", "Krea2", "一级目录推断"],
+                ["Anima/子目录/" + "长名称".repeat(10), "SDXL", "SDXL", "模型元数据"],
+                ["Root", "", "", ""],
+            ];
+            await page.route("**/api/funcode/models/info?*", route => {
+                const path = new URL(route.request().url()).searchParams.get("path");
+                const [, base] = samples.find(([name]) => path === name + ".safetensors");
+                return route.fulfill({ json: { size: 218 * 1048576, base, triggers: [], video: false } });
+            });
+            await page.route("**/api/funcode/models/thumbnail?*", route => route.fulfill({ status: 204 }));
+            await page.mouse.move(0, 0);
+            await page.evaluate(samples => {
+                const panel = stackNode().widgets[0].stackPanel;
+                panel.value = { rows: samples.map(([name]) => ({ path: name + ".safetensors" })) };
+                panel.commit();
+            }, samples);
+            for (const [i, [name, , base, source]] of samples.entries()) {
+                await rows.nth(i).hover();
+                await preview.locator(".details").waitFor();
+                assert.equal(await preview.locator(".path").textContent(), name);
+                assert.equal(await preview.locator(".path strong").textContent(), name.split("/").at(-1));
+                assert.equal(await preview.locator(".meta").textContent(), base ? base + " · 218.0 MB" : "218.0 MB");
+                assert.equal(await preview.locator(".words.no-words").textContent(), "暂无触发词");
+                assert.ok(await preview.locator(".details").evaluate(el =>
+                    el.children.length === 3 && getComputedStyle(el).rowGap === "4px" && el.scrollWidth <= el.clientWidth));
+                if (source) assert.ok((await rows.nth(i).locator(".name").getAttribute("title")).includes(source));
+                await page.mouse.move(0, 0);
+                await preview.waitFor({ state: "detached" });
+            }
         });
         assert.deepEqual(errors, []);
     });

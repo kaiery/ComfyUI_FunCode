@@ -89,4 +89,9 @@ test("weight steps, bounds and decimals", () => {
     assert.equal(adjust(-1, 1, { metaKey: true }), -0.99);
     assert.equal(adjust(99.9, 1, {}), 100);
     assert.equal(adjust(-100, -1, {}), -100);
+    const wheel = { type: "wheel" };
+    assert.equal(adjust(0.6, 1, wheel), 0.65);
+    assert.equal(adjust(0.03, -1, wheel), -0.02);
+    assert.equal(adjust(99.99, 1, wheel), 100);
+    assert.equal(adjust(-99.99, -1, wheel), -100);
 });
