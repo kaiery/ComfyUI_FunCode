@@ -39,12 +39,20 @@ export function branches(parent) {
     return [...parent.children.values()].sort((a, b) => a.rank - b.rank || compare.compare(a.name, b.name));
 }
 
-export function filterModels(items, { directory, query, global, order, onlyAdded, added, windowsOrder }) {
+export function baseNameFor(item) {
+    const folder = item.path.includes("/") ? item.path.split("/")[0] : "";
+    const base = item.base || item.detectedBase;
+    return !base || base.toLowerCase() === folder.toLowerCase() ? folder : base;
+}
+
+export function filterModels(items, { directory, query, global, order, onlyAdded, added, windowsOrder, favorites, base }) {
     const words = query.trim().replaceAll("\\", "/").toLowerCase().split(/\s+/);
     const matches = items.filter(item => {
         if (!(global && query.trim()) && !keyOf(item).startsWith(directory)) return false;
         if (onlyAdded && !added.has(item.path)) return false;
-        const path = item.path.toLowerCase();
+        if (favorites && !item.favorite) return false;
+        if (base != null && baseNameFor(item).toLowerCase() !== base.toLowerCase()) return false;
+        const path = (item.path + " " + (item.alias || "")).toLowerCase();
         return words.every(word => path.includes(word));
     });
     if (!windowsOrder) {

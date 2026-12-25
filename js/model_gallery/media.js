@@ -31,16 +31,23 @@ export function button(action, glyph, title, disabled = false) {
 
 export function mediaUrl(item, size, version) {
     const params = new URLSearchParams({ kind: item.kind, path: item.path, size, v: version });
+    if (item.media) params.set("media", item.media);
+    else if (item.cover && size !== "video") params.set("cover", item.cover);
+    else if (item.coverVideo && item.cover) params.set("media", item.cover);
     return api.apiURL("/funcode/models/" + (size === "video" ? "video" : "thumbnail") + "?" + params);
 }
 
-export async function request(action, query, signal) {
-    const response = await api.fetchApi("/funcode/models/" + action + "?" + new URLSearchParams(query),
-        { cache: "no-store", signal });
-    const data = await response.json();
+async function send(path, options) {
+    const response = await api.fetchApi("/funcode/models/" + path, { cache: "no-store", ...options });
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Object.assign(new Error(data.error || "无法读取模型"), { status: response.status });
     return data;
 }
+
+export const request = (action, query, signal) => send(action + "?" + new URLSearchParams(query), { signal });
+export const post = (action, data, signal) => send(action, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data), signal,
+});
 
 export async function copyText(text, parent) {
     try {

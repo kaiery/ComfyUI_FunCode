@@ -22,6 +22,7 @@ class StackTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        self.enterContext(patch.object(folder_paths, "get_user_directory", return_value=str(self.root / "user")))
         folders = {k: ([str(self.root / k)], {".safetensors", ".pt"}) for k in catalog.KINDS}
         self.enterContext(patch.dict(folder_paths.folder_names_and_paths, folders))
         self.a = "A/蓝色.safetensors"

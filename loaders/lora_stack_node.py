@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 
+from .gallery_store import trigger_config
 from .lora_metadata import fingerprint, read_metadata, unique_words
 from .model_catalog import extensions, path_key, relative_name, resolve_model
 
@@ -135,15 +136,23 @@ class LoraStackModelOnlyFunCodeNode:
 
     @classmethod
     def IS_CHANGED(cls, stack_config="{}", **kwargs):
-        # ComfyUI passes constants here. Connected stacks follow their upstream cache key.
+        # ComfyUI marks connected inputs as None here. Only an external
+        # stack can contain active paths we don't yet know.
         active, _ = plan(stack_config, None)
-        return tuple(fingerprint(path) for _, _, path in active)
+        external = "lora_stack" in kwargs
+        if not active and not external:
+            return ()
+        generation, preferred, manual = trigger_config(name for name, _, _ in active)
+        return (generation if external else "", preferred,
+                tuple((fingerprint(path), tuple(manual.get(name) or ())) for name, _, path in active))
 
     def apply_stack(self, model, lora_stack=None, stack_config="{}"):
         from nodes import LoraLoaderModelOnly
 
         active, external = plan(stack_config, lora_stack)
         triggers, tags, unmatched = [], [], []
+        if active:
+            _, preferred, manual = trigger_config(name for name, _, _ in active)
         for name, weight, path in active:
             # A transient native loader doesn't retain an extra weight copy per row.
             patched, = LoraLoaderModelOnly().load_lora_model_only(model, name, weight)
@@ -151,7 +160,7 @@ class LoraStackModelOnlyFunCodeNode:
                 unmatched.append(name)
                 continue
             model = patched
-            words, _ = read_metadata(path)
+            words = manual.get(name) or read_metadata(path, preferred)[0]
             triggers.extend(words)
             number = str(int(weight)) if weight.is_integer() else str(weight)
             tags.append(f"<lora:{name.rsplit('.', 1)[0]}:{number}>")

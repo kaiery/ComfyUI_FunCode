@@ -1,6 +1,7 @@
 """Generate bounded stills from local model art. Do not read model weights."""
 
 from functools import lru_cache
+from hashlib import sha256
 from io import BytesIO
 from itertools import chain
 
@@ -50,8 +51,34 @@ def _first_frame(path, edge):
         return None
 
 
-def thumbnail(model, edge):
-    for path in chain(companions(model, PICTURES + VIDEOS), samples(model, PICTURES)):
+def artwork(model):
+    """Stable opaque keys scoped to the enumerated companions, never a client path."""
+    extensions = PICTURES + VIDEOS
+    for path in chain(companions(model, extensions), samples(model, extensions)):
+        name = path.relative_to(model.parent).as_posix()
+        key = sha256(name.encode("utf-8")).hexdigest()[:32]
+        yield path, dict(id=key, name=name, video=path.suffix.lower() in VIDEOS)
+
+
+def selected_artwork(model, key):
+    if not isinstance(key, str) or len(key) != 32:
+        raise ValueError("无效的预览编号。")
+    for path, item in artwork(model):
+        if item["id"] == key:
+            return path
+    raise FileNotFoundError
+
+
+def thumbnail(model, edge, cover=None):
+    if cover:
+        try:
+            path = selected_artwork(model, cover)
+            data = _still(path, stamp(path), edge)
+            if data:
+                return data
+        except FileNotFoundError:
+            pass  # A removed cover falls back to automatic selection.
+    for path in chain(companions(model, PICTURES + VIDEOS), samples(model, PICTURES + VIDEOS)):
         data = _still(path, stamp(path), edge)
         if data:
             return data

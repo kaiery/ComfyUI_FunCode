@@ -70,30 +70,68 @@ def fingerprint(model):
     return tuple((p.name, stamp(p)) for p in (model, *sources(model)))
 
 
-def read_metadata(model):
-    sidecar, *examples, dedicated = sources(model)
+def _sidecar(sidecar):
     try:
-        data = _object(json.loads(_read_text(sidecar) or "{}"))
+        return _object(json.loads(_read_text(sidecar) or "{}"))
     except (ValueError, RecursionError):
-        data = {}
+        return {}
+
+
+def _base(data, header):
     civitai = _object(data.get("civitai"))
-    header = _header(model, stamp(model))
-    base = next((value.strip() for value in (
+    return next((value.strip() for value in (
         data.get("base_model"), data.get("baseModel"), civitai.get("baseModel"),
         header.get("ss_base_model_version"), header.get("modelspec.architecture"),
-    ) if isinstance(value, str) and value.strip().casefold() not in EMPTY_BASES), "")
-    for record, keys in (
-        (civitai, ("trainedWords",)),
-        (data, ("trainedWords", "trigger_words", "triggerWords", "trigger_word", "triggerWord")),
-        (header, ("modelspec.trigger_phrase", "trigger_words", "trigger_word", "triggerWords")),
-    ):
-        for key in keys:
-            words = _words(record.get(key))
-            if words:
-                return words, base
+    ) if isinstance(value, str) and len(value) <= 256 and value.strip().casefold() not in EMPTY_BASES), "")
+
+
+@lru_cache(maxsize=8192)
+def _cached_base(model, version, side_version):
+    # A filter pass should not parse tensor indexes if the sidecar already has the answer.
+    base = _base(_sidecar(model.with_suffix(".metadata.json")), {}) if side_version else ""
+    return base or _base({}, _header(model, version))
+
+
+def base_model(model):
+    return _cached_base(model, stamp(model), stamp(model.with_suffix(".metadata.json")))
+
+
+def _fields(record, *keys):
+    for key in keys:
+        words = _words(record.get(key))
+        if words:
+            return words
+    return []
+
+
+def _examples(model):
     # An example.txt often contains entire workflow prompts. Only labeled lines count.
-    for path in examples[:16]:
+    from itertools import islice
+    for path in islice(samples(model, (".txt",)), 16):
         words = unique_words(line for line in _read_text(path).splitlines() if LABEL.match(line.strip()))
         if words:
-            return words, base
-    return _words(_read_text(dedicated)), base
+            return words
+    return []
+
+
+def automatic_metadata(model, preferred="auto"):
+    data = _sidecar(model.with_suffix(".metadata.json"))
+    header = _header(model, stamp(model))
+    base = _base(data, header)
+    readers = {
+        "metadata": lambda: _fields(_object(data.get("civitai")), "trainedWords") or
+            _fields(data, "trainedWords", "trigger_words", "triggerWords", "trigger_word", "triggerWord"),
+        "header": lambda: _fields(header, "modelspec.trigger_phrase", "trigger_words", "trigger_word", "triggerWords"),
+        "examples": lambda: _examples(model),
+        "text": lambda: _words(_read_text(model.with_suffix(".trigger.txt"))),
+    }
+    for source in sorted(readers, key=lambda name: name != preferred):
+        words = readers[source]()
+        if words:
+            return words, base, source
+    return [], base, ""
+
+
+def read_metadata(model, preferred="auto"):
+    words, base, _ = automatic_metadata(model, preferred)
+    return words, base

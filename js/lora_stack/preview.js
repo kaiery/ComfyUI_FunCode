@@ -1,5 +1,6 @@
 import { mediaUrl, playPreview } from "../model_gallery/media.js";
 import { label } from "../model_gallery/catalog.js";
+import { canPlay, settings } from "../model_gallery/settings.js";
 
 export class FloatingPreview {
     schedule(row, item, info, version) {
@@ -46,10 +47,11 @@ export class FloatingPreview {
             this.observer = new ResizeObserver(position);
             this.observer.observe(host);
             const img = get("img");
-            img.src = mediaUrl(item, "hover", version);
+            const media = { ...item, cover: info.cover, coverVideo: info.coverVideo };
+            img.src = mediaUrl(media, "hover", version);
             img.onerror = () => { img.hidden = true; };
-            if (info.video) this.stop = playPreview(get(".preview"), item, version);
-        }, 300);
+            if (info.video && canPlay("rows")) this.stop = playPreview(get(".preview"), media, version);
+        }, settings.delay);
     }
 
     hide() {

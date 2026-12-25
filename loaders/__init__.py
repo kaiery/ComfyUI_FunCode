@@ -8,4 +8,4 @@ NODE_DISPLAY_NAME_MAPPINGS = {"LoraStackModelOnlyFunCodeNode": "LoRA Stack Model
 
 _server = getattr(PromptServer, "instance", None)
 if _server is not None:
-    register_gallery_routes(_server.routes)
+    register_gallery_routes(_server)

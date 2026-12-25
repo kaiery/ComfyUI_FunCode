@@ -65,9 +65,14 @@ input[type=checkbox] {
     cursor: pointer;
 }
 .solo { background: color-mix(in srgb, var(--fc-warn) 14%, var(--fc-node)); color: var(--fc-warn); padding: 0 6px; font-size: 12px; }
+.presets { margin-left: auto; height: 24px; padding: 0 5px; gap: 5px; font-size: 12px; color: var(--fc-text); }
+.presets svg { width: 14px; }
+@container (max-width: 405px) {
+    header { gap: 4px; padding: 0 6px; }
+    .presets { font-size: 0; gap: 0; }
+}
 .open {
     --button-bg: color-mix(in srgb, var(--fc-primary) 55%, #102a4b);
-    margin-left: auto;
     height: 24px;
     padding: 0 11px;
     gap: 6px;

@@ -21,7 +21,7 @@ export function toggle(state, row, solo) {
     }
 }
 
-export function choose(state, path, replace = null) {
+export function choose(state, path, replace = null, weight = 1) {
     if (state.rows.some(row => row.path === path)) return false;
     if (replace) {
         const row = state.rows.find(row => row.path === replace);
@@ -29,7 +29,7 @@ export function choose(state, path, replace = null) {
         if (state.solo === replace) state.solo = path;
         row.path = path;
     } else {
-        state.rows.push({ path, enabled: true, weight: 1 });
+        state.rows.push({ path, enabled: true, weight });
     }
     return true;
 }
@@ -40,8 +40,21 @@ export function moveRow(rows, from, to) {
     return true;
 }
 
-export function adjust(value, direction, event) {
-    const step = event.type === "wheel" ? 0.05
-        : event.ctrlKey || event.metaKey ? 0.01 : event.shiftKey ? 0.1 : 0.5;
+export function adjust(value, direction, event, settings = {}) {
+    const step = event.type === "wheel" ? settings.wheelStep ?? 0.05
+        : event.ctrlKey || event.metaKey ? settings.ctrlStep ?? 0.01
+        : event.shiftKey ? settings.shiftStep ?? 0.1 : settings.step ?? 0.5;
     return Math.min(100, Math.max(-100, Number((value + step * direction).toFixed(10))));
+}
+
+export function withPreset(state, rows, append, caseInsensitive) {
+    const key = path => caseInsensitive ? path.toLowerCase() : path;
+    const next = parseConfig(append ? state : {});
+    const seen = new Set(next.rows.map(row => key(row.path)));
+    for (const row of parseConfig({ rows }).rows) {
+        if (seen.has(key(row.path))) continue;
+        seen.add(key(row.path));
+        next.rows.push(row);
+    }
+    return next;
 }

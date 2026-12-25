@@ -95,7 +95,8 @@ h3 { margin: 4px 20px 12px; font-size: 13px; font-weight: 500; color: var(--fc-s
 .fold[aria-expanded=true] svg { transform: rotate(90deg); }
 .folder { flex: 1; min-width: 0; padding-left: 0; justify-content: start; }
 .folder svg { width: 15px; }
-.folder span, #location { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder span, #location, #base-progress { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#base-progress:empty { display: none; }
 .folder small { margin-left: auto; font-size: 11px; color: var(--fc-secondary); }
 main { display: flex; flex-direction: column; min-width: 0; padding: 12px 4px 8px 14px; }
 .filters { gap: 9px; margin-right: 11px; flex-wrap: wrap; }
@@ -123,10 +124,37 @@ select option { color: var(--fc-text); background: var(--fc-panel); }
 }
 #added { margin: 0 5px; cursor: pointer; }
 input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
-.summary { gap: 10px; color: var(--fc-secondary); padding: 9px 12px 9px 0; }
+.summary { gap: 10px; color: var(--fc-secondary); padding: 6px 12px 6px 0; }
 #location { color: var(--fc-text); }
 #total { flex: none; }
 #mode { margin-left: auto; color: var(--fc-accent); }
+.base-filter { display: flex; align-items: center; flex: none; max-width: min(32%, 260px); }
+.base-filter > button, #favorites { height: 26px; padding: 0 7px; gap: 4px; color: var(--fc-secondary); font-size: 12px; }
+.base-filter svg, #favorites svg { width: 14px; height: 14px; }
+#base-toggle { min-width: 0; }
+#base-toggle span, #base-list span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#base-toggle svg { transform: rotate(90deg); }
+#base-toggle.active, #favorites[aria-pressed=true] { color: var(--fc-accent); background: var(--fc-selected); }
+#favorites { flex: none; }
+#favorites[aria-pressed=true] svg { fill: currentColor; }
+#bases {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    z-index: 6;
+    width: min(295px, 75vw);
+    background: var(--fc-panel);
+    color: var(--fc-text);
+    box-shadow: var(--fc-shadow);
+    border: 1px solid var(--fc-line);
+    border-radius: 8px;
+    padding: 6px;
+}
+#base-status { font-size: 12px; color: var(--fc-secondary); padding: 6px; overflow-wrap: anywhere; }
+#base-list { max-height: min(350px, 48dvh); overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+#base-list button { width: 100%; justify-content: space-between; }
+#base-list button[aria-pressed=true] { background: var(--fc-selected); color: var(--fc-accent); }
+#base-list small { color: var(--fc-secondary); }
 .results { position: relative; display: flex; min-height: 0; flex: 1; }
 #empty { position: absolute; inset: 32% 0 auto; text-align: center; color: var(--fc-secondary); pointer-events: none; }
 #viewport .funcode-gallery-card {
@@ -217,6 +245,7 @@ input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
 .tools svg, .added svg, .movie svg { width: 14px; height: 14px; }
 .tools button:disabled { opacity: 1; }
 .tools button:disabled svg { opacity: .75; }
+.tools [data-action=star][aria-pressed=true] svg { fill: #ffcf4d; stroke: #fff0ab; }
 .movie, .added { position: absolute; bottom: calc(var(--caption-height) + 8px); pointer-events: none; }
 .movie { left: 8px; }
 .added {
@@ -261,6 +290,8 @@ output {
     .confirm button { padding: 0 9px; }
 }
 @media(max-width: 780px) {
+    .summary { gap: 5px; }
+    #mode { display: none; }
     dialog { grid-template-columns: 148px minmax(0,1fr); }
     strong { display: none; }
     header { gap: 4px; padding: 0 8px; }
@@ -279,5 +310,7 @@ output {
     #tree { padding-inline: 2px; }
     .folder { padding-right: 3px; }
     .folder svg { display: none; }
-    #mode { display: none; }
+    .summary { flex-wrap: wrap; }
+    #bases { width: min(255px, 90vw); }
+    .base-filter { max-width: 55%; }
 }

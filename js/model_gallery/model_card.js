@@ -1,6 +1,7 @@
 import { VirtualImageGrid } from "../preview_image_grid.js";
 import { basename, kinds } from "./catalog.js";
 import { button, icon, playPreview } from "./media.js";
+import { canPlay, settings } from "./settings.js";
 
 export class ModelGrid extends VirtualImageGrid {
     layout(availableWidth) {
@@ -31,34 +32,33 @@ export class ModelGrid extends VirtualImageGrid {
             <div class="art">${icon("image")}<img alt="" decoding="async"></div>
             <div class="tools">
                 <b class="${model.kind}">${kinds[model.kind]}</b>
-                ${button("star", "star", "收藏 · 暂未开放", true)}
-                ${button("edit", "edit", "编辑 · 暂未开放", true)}
+                ${button("star", "star", "收藏")}
+                ${button("edit", "edit", "编辑模型与浏览示例")}
                 ${button("copy", "copy", "复制模型信息")}
             </div>
             <span class="added">${icon("tick")}已添加</span>
-            ${model.video ? `<span class="movie">${icon("play")}</span>` : ""}
+            <span class="movie">${icon("play")}</span>
             <div class="confirm" hidden>
                 <button class="primary"></button>
                 <button data-action="cancel">取消</button>
             </div>
             <div class="filename"></div>`;
-        item.querySelector(".filename").textContent = basename(model.path);
         const img = item.querySelector("img");
         img.onerror = () => { img.hidden = true; };
         img.onload = () => { img.hidden = false; };
-        if (model.video) {
-            item.onpointerenter = event => {
-                if (event.pointerType === "touch") return;
-                this.stopHover();
-                this.hoverTimer = setTimeout(() => {
-                    if (item.isConnected && !this.disposed && !state.busy) {
-                        this.stopPlayer = playPreview(item.querySelector(".art"), model, state.version);
-                    }
-                }, 300);
-            };
-            item.onpointerleave = () => this.stopHover();
-        }
-        return { item, img, buttons: [], confirm: item.querySelector(".confirm") };
+        item.onpointerenter = event => {
+            if (event.pointerType === "touch" || !canPlay("cards") || !(model.video || model.coverVideo)) return;
+            this.stopHover();
+            this.hoverTimer = setTimeout(() => {
+                if (item.isConnected && !this.disposed && !state.busy && !state.modal) {
+                    this.stopPlayer = playPreview(item.querySelector(".art"), model, state.version);
+                }
+            }, settings.delay);
+        };
+        item.onpointerleave = () => this.stopHover();
+        return { item, img, buttons: [], confirm: item.querySelector(".confirm"),
+            star: item.querySelector("[data-action=star]"), title: item.querySelector(".filename"),
+            movie: item.querySelector(".movie") };
     }
 
     stopHover() {
@@ -71,6 +71,14 @@ export class ModelGrid extends VirtualImageGrid {
         const { added, index, pending } = this.getState();
         for (const [key, card] of this.cards) {
             const model = index.get(key);
+            if (!model) continue;
+            const name = model.alias || basename(model.path);
+            if (card.title.textContent !== name) card.title.textContent = name;
+            card.movie.hidden = !model.video && !model.coverVideo;
+            card.star.disabled = !!model.saving;
+            card.star.setAttribute("aria-pressed", String(!!model.favorite));
+            card.star.title = model.favorite ? "取消收藏" : "收藏";
+            card.star.setAttribute("aria-label", card.star.title);
             const chosen = model.kind === "loras" && added.has(model.path);
             card.item.classList.toggle("chosen", chosen);
             card.confirm.hidden = key !== pending;

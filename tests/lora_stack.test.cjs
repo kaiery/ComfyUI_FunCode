@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { parseConfig, toggle, enabled, choose, adjust, moveRow } = require("../js/lora_stack/state.js");
-const { branches, directoryTree, filterModels, keyOf, modelText } = require("../js/model_gallery/catalog.js");
+const { parseConfig, toggle, enabled, choose, adjust, moveRow, withPreset } = require("../js/lora_stack/state.js");
+const { baseNameFor, branches, directoryTree, filterModels, keyOf, modelText } = require("../js/model_gallery/catalog.js");
 
 const sample = { kind: "loras", path: "Krea2/1-写实/074_ncKR2_b0900.safetensors", modified: 30 };
 const items = [sample, { kind: "loras", path: "Krea2/Style 10.pt", modified: 20 },
@@ -94,4 +94,44 @@ test("weight steps, bounds and decimals", () => {
     assert.equal(adjust(0.03, -1, wheel), -0.02);
     assert.equal(adjust(99.99, 1, wheel), 100);
     assert.equal(adjust(-99.99, -1, wheel), -100);
+});
+
+test("aliases, favorites and base filters intersect without changing paths, order or copy syntax", () => {
+    const records = items.map((item, i) => ({ ...item, favorite: i !== 1, alias: "风格 " + i }));
+    records[0].detectedBase = "krea2";
+    records[2].detectedBase = "Krea2";
+    records[2].base = "Flux";
+    const find = extra => filterModels(records, { query: "风格", directory: "loras/", favorites: true,
+        windowsOrder: true, ...extra });
+    assert.equal(baseNameFor(records[0]), "Krea2");
+    assert.deepEqual(find({ base: "KREA2" }), [records[0]]);
+    assert.deepEqual(find({ base: "flux" }), [records[2]]);
+    assert.deepEqual(find({ base: "Other" }), [records[3]]);
+    assert.deepEqual(find({ onlyAdded: true, added: new Set([sample.path]) }), [records[0]]);
+    assert.equal(modelText(records[0]), modelText(sample));
+});
+
+test("preset append retains the stack and Solo, replace restores saved switches and exits Solo", () => {
+    const state = parseConfig({ rows: [{ path: "A/Test.pt", enabled: false, weight: 0.1 }], solo: "A/Test.pt" });
+    const preset = [{ path: "a\\test.pt", weight: -0.3 }, { path: "B/Test.pt", weight: 0, enabled: false }];
+    const merged = withPreset(state, preset, true, true);
+    assert.deepEqual(merged, { rows: [state.rows[0], preset[1]], solo: state.solo });
+    assert.equal(withPreset(state, preset, true, false).rows.length, 3);
+    assert.deepEqual(withPreset(state, preset, false, true), parseConfig({ rows: preset }));
+    merged.rows[0].weight++;
+    merged.rows[1].enabled = true;
+    assert.equal(state.rows[0].weight, 0.1);
+    assert.equal(preset[1].enabled, false);
+});
+
+test("custom steps affect new rows and adjustments, never missing-file relocation", () => {
+    const state = parseConfig();
+    choose(state, "A.pt", null, -0.45);
+    choose(state, "B.pt", "A.pt", 1.25);
+    assert.equal(state.rows[0].weight, -0.45);
+    const options = { wheelStep: 0.02, step: 0.2, ctrlStep: 0.002, shiftStep: 0.06 };
+    assert.equal(adjust(0.1, 1, { type: "wheel" }, options), 0.12);
+    assert.equal(adjust(0.1, -1, {}, options), -0.1);
+    assert.equal(adjust(0, 1, { metaKey: true }, options), 0.002);
+    assert.equal(adjust(0, 1, { shiftKey: true }, options), 0.06);
 });

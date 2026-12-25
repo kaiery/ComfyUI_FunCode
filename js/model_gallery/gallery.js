@@ -1,6 +1,9 @@
 import { branches, directoryTree, filterModels, keyOf, modelText } from "./catalog.js";
-import { button, copyText, icon, mediaUrl, request } from "./media.js";
+import { button, copyText, icon, mediaUrl, post, request } from "./media.js";
 import { ModelGrid } from "./model_card.js";
+import { baseFilter } from "./base_filter.js";
+import { openEditor } from "./editor.js";
+import { loadSettings, openSettings, settings } from "./settings.js";
 
 const tabs = { loras: "LoRA", checkpoints: "Checkpoint", embeddings: "Embedding" };
 const storageKey = tab => "FunCode.ModelGallery.v1." + tab;
@@ -25,7 +28,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
                 <strong>模型库</strong>
                 <nav>${Object.entries(tabs).map(([key, name]) => `<button data-tab="${key}">${name}</button>`).join("")}</nav>
                 <span class="spacer"></span>
-                <button id="settings" title="设置 · 暂未开放" disabled>${icon("settings")}设置</button>
+                <button id="settings" title="模型库设置" aria-label="模型库设置">${icon("settings")}设置</button>
                 ${button("close", "close", "关闭")}
             </header>
             <aside><h3>目录</h3><div id="tree"></div></aside>
@@ -46,7 +49,19 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
                     </select>
                     ${button("refresh", "refresh", "刷新模型列表")}
                 </div>
-                <div class="summary"><span id="location"></span><span id="total"></span><span id="mode"></span></div>
+                <div class="summary">
+                    <span id="location"></span><span id="total"></span>
+                    <div class="base-filter" hidden>
+                        <button id="base-toggle" aria-expanded="false" aria-controls="bases"><span>基础模型</span>${icon("right")}</button>
+                        ${button("clear-base", "close", "清除基础模型筛选")}
+                        <div id="bases" hidden>
+                            <div id="base-status" role="status"></div><div id="base-list"></div>
+                        </div>
+                    </div>
+                    <button id="favorites" aria-pressed="false">${icon("star")}仅收藏</button>
+                    <span id="base-progress" role="status"></span>
+                    <span id="mode"></span>
+                </div>
                 <div class="results"><div id="viewport" tabindex="-1" aria-label="模型列表"></div><div id="empty" role="status"></div></div>
             </main>
             <output hidden></output>
@@ -56,6 +71,8 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
     const search = get("input[type=search]"), scope = get("#scope"), order = get("#order");
     const onlyAdded = get("#added input"), empty = get("#empty"), toast = get("output");
     const size = get("#size"), resetSize = get("#reset-size");
+    const favorites = get("#favorites");
+    const base = baseFilter(dialog, apply, drawResults);
     try { size.value = localStorage.getItem(scaleKey) || size.defaultValue; } catch { /* storage disabled */ }
     const state = {
         width: 168, height: 218, scale: size.valueAsNumber / 100,
@@ -73,7 +90,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
 
     function select(key) {
         const item = state.index.get(key);
-        if (item.kind !== allowed) return notice("此类别仅供浏览和复制");
+        if (item.kind !== allowed) return notice("此类别无法加入 LoRA 栈");
         if (state.added.has(item.path) && (replacing || !onRemove)) return notice("已在列表中");
         state.pending = state.pending === key ? null : key;
         grid.updateCards();
@@ -86,12 +103,46 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         grid.updateCards();
     }
 
+    function modalClosed() {
+        state.modal = null;
+        if (!closed) viewport.focus({ preventScroll: true });
+    }
     async function act(action, key) {
         const item = state.index.get(key);
         if (!item) return;
         if (action === "copy") {
-            const ok = await copyText(modelText(item), dialog);
+            const ok = await copyText(modelText(item, settings.weight), dialog);
             if (!closed) notice(ok ? "已复制模型信息" : "复制失败，请检查剪贴板权限");
+            return;
+        }
+        if (action === "star") {
+            if (item.saving) return;
+            item.saving = true;
+            const current = controller;
+            grid.updateCards();
+            try {
+                const result = await post("favorite", { kind: item.kind, path: item.path, favorite: !item.favorite });
+                if (closed || current !== controller) return;
+                item.favorite = result.favorite;
+                viewport.focus({ preventScroll: true });
+                if (state.favorites) apply(grid.captureAnchor());
+            } catch (error) {
+                if (!closed) notice(error.message);
+            } finally {
+                item.saving = false;
+                if (!closed && current === controller) grid.updateCards();
+            }
+            return;
+        }
+        if (action === "edit") {
+            dismissConfirmation();
+            grid.stopHover();
+            state.modal = openEditor(item, modalClosed, (fields, automatic) => {
+                Object.assign(item, { alias: fields.alias, base: fields.base, detectedBase: automatic.base,
+                    cover: fields.cover, coverVideo: fields.coverVideo });
+                apply(grid.captureAnchor());
+                notice("已保存模型资料");
+            });
             return;
         }
         if (key !== state.pending || item.kind !== allowed) return;
@@ -143,8 +194,9 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
     };
     resizeCards();
 
-    function drawTree() {
+    function drawTree(focusBranch, control = "folder") {
         const fragment = document.createDocumentFragment();
+        let focusTarget;
         function add(branch, depth) {
             const row = document.createElement("div");
             const open = expanded.has(branch.path);
@@ -154,12 +206,13 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
             row.innerHTML = `<button class="fold" aria-label="展开或收起目录">${icon("right")}</button>
                 <button class="folder">${icon("folder")}<span></span><small></small></button>`;
             const fold = row.firstElementChild, folder = row.lastElementChild;
+            if (branch === focusBranch) focusTarget = control === "fold" ? fold : folder;
             if (!branch.children.size) fold.style.visibility = "hidden";
             fold.setAttribute("aria-expanded", String(open));
             fold.onclick = () => {
                 if (open) expanded.delete(branch.path);
                 else expanded.add(branch.path);
-                drawTree();
+                drawTree(branch, "fold");
             };
             folder.title = branch.path || branch.name;
             folder.querySelector("span").textContent = depth ? branch.name : "全部 " + tabs[tab];
@@ -168,7 +221,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
                 directory = branch.path;
                 expanded.add(directory);
                 scope.value = "current";
-                drawTree();
+                drawTree(branch);
                 apply();
             };
             fragment.append(row);
@@ -176,34 +229,52 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         }
         add(treeRoot, 0);
         tree.replaceChildren(fragment);
+        // Replacing the clicked button drops focus to the canvas and loses Escape.
+        focusTarget?.focus({ preventScroll: true });
     }
 
     function apply(restore) {
         if (state.busy || closed) return;
+        // A just-finished tab load may have already applied the typed search.
+        clearTimeout(searchTimer);
         state.pending = null;
         grid.stopHover();
         const global = scope.value === "all" && !!search.value.trim();
         const results = filterModels(items, {
             directory, query: search.value, global, order: order.value,
+            favorites: state.favorites,
             onlyAdded: tab === allowed && onlyAdded.checked, added: state.added, windowsOrder: state.windowsOrder,
         });
         get("#location").textContent = global || directory === treeRoot.path ? "全部 " + tabs[tab]
             : directory.slice(0, -1).split("/").join("  /  ");
+        base.filter(results, restore);
+    }
+
+    function drawResults(results, progress, restore, preservePosition = false) {
         get("#total").textContent = results.length.toLocaleString() + " 个模型";
-        empty.textContent = results.length ? "" : items.length ? "没有匹配的模型" : "本类别暂无模型";
-        grid.setFiles(results.map(keyOf), { preservePosition: false });
+        get("#base-progress").textContent = progress;
+        empty.textContent = results.length ? "" : progress || (items.length ? "没有匹配的模型" : "本类别暂无模型");
+        grid.setFiles(results.map(keyOf), { preservePosition });
         if (restore?.filename && (restore.index || restore.offset)) grid.anchor = restore;
     }
 
     function save() {
         if (!tab || !items || state.busy) return;
         const prefs = { directory, expanded: [...expanded], order: order.value, treeTop: tree.scrollTop };
-        if (!search.value && !onlyAdded.checked) prefs.anchor = grid.captureAnchor();
+        if (settings.rememberBase) prefs.base = base.value;
+        if (!search.value && !onlyAdded.checked && !state.favorites && (base.value === null || settings.rememberBase)) {
+            prefs.anchor = grid.captureAnchor();
+        }
         try { localStorage.setItem(storageKey(tab), JSON.stringify(prefs)); } catch { /* storage disabled */ }
     }
 
     async function load(next, refresh = false) {
         save();
+        // A completed import must reach the stacks even if the gallery closes during the scan.
+        if (refresh) onRefresh?.();
+        base.close();
+        base.stop();
+        get(".base-filter").hidden = true;
         controller?.abort();
         const current = controller = new AbortController();
         const prefs = preferences(next);
@@ -217,12 +288,15 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         tree.replaceChildren();
         get("#location").textContent = "";
         get("#total").textContent = "";
-        get("#mode").textContent = tab !== allowed ? "仅浏览和复制" : replacing ? "选择替换模型" : "";
+        get("#base-progress").textContent = "";
+        get("#mode").textContent = tab !== allowed ? "此类别无法加入 LoRA 栈" : replacing ? "选择替换模型" : "";
         get("#added").hidden = tab !== allowed;
         if (!refresh) {
             search.value = "";
             scope.value = "current";
             onlyAdded.checked = false;
+            state.favorites = false;
+            favorites.setAttribute("aria-pressed", "false");
             order.value = prefs.order || "asc";
         }
         empty.textContent = "正在读取模型…";
@@ -230,7 +304,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
             button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
         }
         try {
-            const response = await request("list", { tab }, current.signal);
+            const [response] = await Promise.all([request("list", { tab }, current.signal), loadSettings(refresh)]);
             if (closed || controller !== current) return;
             items = response.items;
             state.windowsOrder = response.windowsOrder;
@@ -240,6 +314,8 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
                     [catalog.get(path.toLowerCase()) ?? path, path]));
             }
             state.index = new Map(items.map(item => [keyOf(item), item]));
+            base.reset(refresh ? base.value : settings.rememberBase ? prefs.base : null);
+            get(".base-filter").hidden = false;
             treeRoot = directoryTree(items, tab, response.folderNames);
             directory = prefs.directory && items.some(item => keyOf(item).startsWith(prefs.directory))
                 ? prefs.directory : treeRoot.path;
@@ -248,7 +324,6 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
             drawTree();
             tree.scrollTop = prefs.treeTop || 0;
             apply(prefs.anchor);
-            if (refresh) onRefresh?.();
         } catch (error) {
             if (!closed && controller === current) empty.textContent = error.message + " · 请点击刷新重试";
         }
@@ -258,7 +333,10 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         if (closed) return;
         closed = true;
         save();
+        base.close();
+        base.stop();
         controller?.abort();
+        state.modal?.();
         clearTimeout(searchTimer);
         clearTimeout(toastTimer);
         grid.dispose();
@@ -267,6 +345,16 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
     }
     get("[data-action=close]").onclick = close;
     get("[data-action=refresh]").onclick = () => load(tab, true);
+    favorites.onclick = () => {
+        state.favorites = !state.favorites;
+        favorites.setAttribute("aria-pressed", String(state.favorites));
+        apply();
+    };
+    get("#settings").onclick = () => {
+        dismissConfirmation();
+        grid.stopHover();
+        state.modal = openSettings(modalClosed, () => load(tab, true));
+    };
     for (const button of root.querySelectorAll("[data-tab]")) {
         button.onclick = () => { if (button.dataset.tab !== tab) load(button.dataset.tab); };
     }
@@ -277,6 +365,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
     for (const control of [onlyAdded, order, scope]) control.onchange = () => apply();
     dialog.oncancel = event => {
         event.preventDefault();
+        if (base.close()) return;
         if (state.pending) dismissConfirmation();
         else close();
     };

@@ -61,6 +61,8 @@ pip-delete-this-directory.txt
 !/tests/text_compare.test.cjs
 !/tests/text_compare.browser.test.cjs
 !/tests/test_lora_stack.py
+!/tests/test_lora_gallery.py
+!/tests/lora_gallery.browser.test.cjs
 !/tests/lora_stack.test.cjs
 !/tests/lora_stack.browser.test.cjs
 !/tests/lora_stack_fixture.py

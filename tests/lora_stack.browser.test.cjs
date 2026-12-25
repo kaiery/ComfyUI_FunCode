@@ -181,12 +181,25 @@ for (const vue of [false, true]) {
             await escapeAndCheck(0);
         });
 
+        await t.test("one Escape closes after selecting a folder or collapsing and expanding its branch", async () => {
+            const parent = '.folder[title="loras/A/"]';
+            const fold = '.branch:has(' + parent + ') .fold';
+            for (const selector of [parent, '.folder[title="loras/A/子目录/"]', fold, fold, '.folder[title="loras/"]']) {
+                await open();
+                const button = gallery.locator(selector);
+                await button.click();
+                assert.ok(await button.evaluate(el => el.getRootNode().activeElement === el));
+                await page.keyboard.press("Escape");
+                await gallery.waitFor({ state: "detached" });
+            }
+        });
+
         await t.test("virtual gallery, nested counts, directory and global filtering, refresh and remember", async () => {
             await open();
             await card(blue).waitFor();
             assert.ok((await gallery.locator(".funcode-gallery-card").count()) < 60);
             assert.equal(await gallery.locator("#total").textContent(), "125 个模型");
-            assert.equal(await gallery.locator("#settings").isDisabled(), true);
+            assert.equal(await gallery.locator("#settings").isEnabled(), true);
             await gallery.locator('.folder[title="loras/A/"]').click();
             assert.equal(await gallery.locator("#total").textContent(), "2 个模型");
             await gallery.locator('.folder[title="loras/A/子目录/"]').click();

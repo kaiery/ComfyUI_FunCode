@@ -77,6 +77,16 @@ def create_fixtures(base):
                     out.mux(stream.encode(av.VideoFrame.from_image(frame)))
                 out.mux(stream.encode())
         else:
+            if name == "loras/A/Blue":
+                folder = p.with_suffix("")
+                folder.mkdir()
+                for number, (back, ink) in enumerate(colors[1:], 1):
+                    sample = Image.new("RGB", (500, 350), back)
+                    art = ImageDraw.Draw(sample)
+                    art.ellipse((70 * number, 32, 70 * number + 145, 177), fill=ink)
+                    art.polygon([(0, 290), (150, 150), (360, 260), (500, 190), (500, 350), (0, 350)], fill=ink)
+                    sample.save(folder / f"示例 {number}.png")
+                p.with_suffix(".trigger.txt").write_text("sky, test", encoding="utf-8")
             if i == 3:
                 folder = p.with_suffix("")
                 folder.mkdir()
