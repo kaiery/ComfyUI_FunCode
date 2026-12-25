@@ -1,10 +1,12 @@
 # ComfyUI_FunCode
 
-一组面向 ComfyUI 的自定义节点集合，提供图像处理、视频预览与 LLM 节点。
+一组面向 ComfyUI 的自定义节点集合，提供模型加载、图像处理、视频预览与 LLM 节点。
 
 ## 功能概览
 
 - **Node Color FunCode** 在画布原生色板末尾增加配色面板，支持节点和分组批量试色、收藏与撤销。
+- **FunCode/Loaders**
+  - **LoRA Stack Model Only FunCode** 从模型图库选择 LoRA，按列表顺序应用到 MODEL，输出触发词和已加载标签。
 - **FunCode/Utils**
   - **Memory Manager FunCode** 查看显存和内存，手动卸载模型或清除执行缓存。
   - **Memory Cleanup FunCode** 串入工作流，收到上游数据后清理资源并原样输出。
@@ -48,12 +50,19 @@
 
 安装完成后，在节点面板中可在以下分类找到本项目节点：
 
+- `FunCode/Loaders`
 - `FunCode/Image`
 - `FunCode/Canvas`
 - `FunCode/Prompt`
 - `FunCode/Video`
 - `FunCode/LLM`
 - `FunCode/Utils`
+
+### LoRA Stack Model Only FunCode
+
+把基础模型接到 `model`，点击「选择 LoRA」，在图库中点卡片再点「使用」。可以连续添加多个模型。列表支持拖动排序、开关和调权，按住 Alt 点击开关可单独试用某一行。可选的 `lora_stack` 接收外部静态栈，同路径时以面板设置为准。
+
+见[接线与操作说明](loaders/LoRA_Stack_Model_Only_FunCode.md)、[示例工作流](workflows/LoRA_Stack_Model_Only_FunCode.json)及[开发计划与验收](docs/LoRA栈与模型图库开发需求.md)。
 
 ### 内存管理与串联清理
 
@@ -91,7 +100,8 @@
 | `CANVAS_DATA` | Canvas Editor |
 | `STRING` | Prompt Groups 的第一个外接文本端口、Text Compare 的 A 侧 |
 | `CLIP`、`VAE` | H3 Image 参考编码的对应端口 |
-| 上述类型及 `MODEL`、`LATENT`、`CONDITIONING`、`MASK`、`AUDIO` | Memory Cleanup 的通用输入 |
+| `MODEL`、`LORA_STACK` | LoRA Stack Model Only 的对应端口 |
+| `VIDEO`、`IMAGE`、`CANVAS_DATA`、`STRING`、`CLIP`、`VAE`、`MODEL`、`LATENT`、`CONDITIONING`、`MASK`、`AUDIO` | Memory Cleanup 的通用输入 |
 
 同类型的多个端口只推荐一次。文件选择框、数值和普通文本控件不参与额外推荐。
 

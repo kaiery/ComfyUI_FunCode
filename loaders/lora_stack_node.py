@@ -1,0 +1,159 @@
+"""Ordered static LoRA stacks using ComfyUI's native MODEL-only loader."""
+
+import json
+import math
+from pathlib import Path
+
+from .lora_metadata import fingerprint, read_metadata, unique_words
+from .model_catalog import extensions, path_key, relative_name, resolve_model
+
+
+def _weight(value):
+    if isinstance(value, bool) or not isinstance(value, (str, float, int)):
+        raise ValueError("LoRA 权重需要静态数字。")
+    try:
+        number = float(value)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("LoRA 权重需要静态数字。") from exc
+    if not math.isfinite(number) or not -100 <= number <= 100:
+        raise ValueError("LoRA 权重必须在 -100 至 100 之间。")
+    return number
+
+
+def _path(value):
+    name = relative_name(value)
+    if Path(name).suffix.lower() in extensions("loras"):
+        return name
+    # Some stackers drop the file extension. Resolve only exact, unambiguous paths.
+    matches = []
+    for suffix in sorted(extensions("loras")):
+        try:
+            resolve_model("loras", name + suffix)
+            matches.append(name + suffix)
+        except FileNotFoundError:
+            continue
+    if len(matches) == 1:
+        return matches[0]
+    raise ValueError(f"请提供包含扩展名的 LoRA 相对路径：{name}")
+
+
+def _config(value):
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, dict) or not isinstance(value.get("rows", []), list):
+        raise ValueError("LoRA 列表格式错误。")
+    rows = {}
+    for item in value.get("rows", []):
+        if not isinstance(item, dict) or not isinstance(item.get("enabled", True), bool):
+            raise ValueError("LoRA 行配置无效。")
+        name = _path(item.get("path"))
+        key = path_key(name)
+        if key in rows:
+            raise ValueError(f"列表中有重复的 LoRA：{name}")
+        rows[key] = (name, _weight(item.get("weight", 1)), item.get("enabled", True))
+    solo = value.get("solo")
+    if solo is not None:
+        solo = path_key(relative_name(solo))
+        if solo not in rows:
+            raise ValueError("单独启用的 LoRA 不在列表中。")
+    return rows, solo
+
+
+def _external(stack):
+    entries = {}
+    if stack is None:
+        return entries
+    if not isinstance(stack, (list, tuple)):
+        raise ValueError("外接 lora_stack 需要 LORA_STACK 列表。")
+    for entry in stack:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+            raise ValueError("外接静态栈需要 (模型路径, 模型权重, CLIP 权重) 条目。")
+        if len(entry) > 4 or (len(entry) == 4 and entry[3] not in (None, False, {"enabled": False})):
+            raise ValueError("仅支持静态 LoRA 栈，请先关闭动态权重曲线和分块权重。")
+        if entry[0] in (None, "None", ""):
+            continue
+        name = _path(entry[0])
+        entries[path_key(name)] = (name, _weight(entry[1]))
+    return entries
+
+
+def plan(stack_config, lora_stack):
+    rows, solo = _config(stack_config)
+    active, external = [], []
+    for key, (name, weight) in _external(lora_stack).items():
+        reason = "单独启用中" if solo else "内部覆盖" if key in rows else "零权重" if not weight else ""
+        external.append(dict(path=name, weight=weight, reason=reason))
+        if not reason:
+            active.append((name, weight))
+    for key, (name, weight, enabled) in rows.items():
+        if weight and (key == solo if solo else enabled):
+            active.append((name, weight))
+    return [(name, weight, resolve_model("loras", name)) for name, weight in active], external
+
+
+def _unchanged(before, after):
+    # Native add_patches updates patches_uuid for weights. A config-only LoRA
+    # may instead replace a module in object_patches. Unknown wrappers pass through.
+    version = getattr(before, "patches_uuid", None)
+    if version is None or version != getattr(after, "patches_uuid", None) or before is after:
+        return False
+    old = getattr(before, "object_patches", None)
+    new = getattr(after, "object_patches", None)
+    return (isinstance(old, dict) and isinstance(new, dict) and old.keys() == new.keys()
+            and all(old[name] is new[name] for name in old))
+
+
+class LoraStackModelOnlyFunCodeNode:
+    CATEGORY = "FunCode/Loaders"
+    # Re-emit the read-only external stack when ComfyUI reuses cached downstream outputs.
+    HAS_INTERMEDIATE_OUTPUT = True
+    DESCRIPTION = "按顺序应用 LoRA，仅作用于 MODEL。外接静态栈在前，内部同路径行优先。Alt 单击复选框可单独启用。"
+    SEARCH_ALIASES = ["LoRA 栈", "LoRA栈", "模型图库", "LoRA Stack", "LoRA Loader Model Only"]
+    RETURN_TYPES = ("MODEL", "STRING", "STRING")
+    RETURN_NAMES = ("model", "trigger_word", "loaded_loras")
+    OUTPUT_TOOLTIPS = ("应用 LoRA 后的模型。", "本次生效的触发词。", "带相对路径和实际权重的 LoRA 标签。")
+    FUNCTION = "apply_stack"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {"model": ("MODEL", {"forceInput": True, "tooltip": "基础扩散模型。"})},
+            "optional": {
+                "lora_stack": ("LORA_STACK", {"forceInput": True, "tooltip": "外接静态 LoRA 栈，忽略 CLIP 权重。"}),
+                "stack_config": ("FUNCODE_LORA_LIST", {"socketless": True, "default": "{}"}),
+            },
+        }
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, stack_config="{}"):
+        # Validate the local list before ComfyUI schedules the base model.
+        try:
+            plan(stack_config, None)
+        except (ValueError, OSError) as error:
+            return str(error)
+        return True
+
+    @classmethod
+    def IS_CHANGED(cls, stack_config="{}", **kwargs):
+        # ComfyUI passes constants here. Connected stacks follow their upstream cache key.
+        active, _ = plan(stack_config, None)
+        return tuple(fingerprint(path) for _, _, path in active)
+
+    def apply_stack(self, model, lora_stack=None, stack_config="{}"):
+        from nodes import LoraLoaderModelOnly
+
+        active, external = plan(stack_config, lora_stack)
+        triggers, tags, unmatched = [], [], []
+        for name, weight, path in active:
+            # A transient native loader doesn't retain an extra weight copy per row.
+            patched, = LoraLoaderModelOnly().load_lora_model_only(model, name, weight)
+            if _unchanged(model, patched):
+                unmatched.append(name)
+                continue
+            model = patched
+            words, _ = read_metadata(path)
+            triggers.extend(words)
+            number = str(int(weight)) if weight.is_integer() else str(weight)
+            tags.append(f"<lora:{name.rsplit('.', 1)[0]}:{number}>")
+        return {"ui": {"external_loras": external, "unmatched_loras": unmatched},
+                "result": (model, ", ".join(unique_words(triggers)), " ".join(tags))}

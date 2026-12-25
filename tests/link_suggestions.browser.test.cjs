@@ -20,6 +20,7 @@ const cases = [
     ["CreateVideo", "VIDEO", "MemoryCleanupFunCodeNode", "data"],
     ["EmptyImage", "IMAGE", "MemoryCleanupFunCodeNode", "data"],
     ["CheckpointLoaderSimple", "MODEL", "MemoryCleanupFunCodeNode", "data"],
+    ["CheckpointLoaderSimple", "MODEL", "LoraStackModelOnlyFunCodeNode", "model"],
     ["EmptyLatentImage", "LATENT", "MemoryCleanupFunCodeNode", "data"],
 ];
 

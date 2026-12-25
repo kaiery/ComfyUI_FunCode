@@ -1,0 +1,89 @@
+"""Fixtures for a disposable CPU-only ComfyUI --base-directory. Never install in a live graph."""
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import torch
+
+
+def tiny_model():
+    from comfy.model_patcher import ModelPatcher
+    module = torch.nn.Module()
+    module.diffusion_model = torch.nn.Sequential(torch.nn.Linear(2, 2, bias=False))
+    module.diffusion_model[0].weight.data.zero_()
+    module.model_config = SimpleNamespace(unet_config={})
+    return ModelPatcher(module, torch.device("cpu"), torch.device("cpu"))
+
+
+def write_lora(path, phrase="light", value=1.0):
+    from safetensors.torch import save_file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_file({"lora_unet_0.lora_up.weight": torch.full((2, 1), value),
+               "lora_unet_0.lora_down.weight": torch.ones(1, 2)},
+              str(path), metadata={"modelspec.trigger_phrase": phrase, "ss_base_model_version": "Tiny"})
+
+
+class TinySource:
+    RETURN_TYPES = ("MODEL", "LORA_STACK")
+    FUNCTION = "make"
+    CATEGORY = "tests"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {}}
+
+    def make(self):
+        return tiny_model(), [("A/Blue.safetensors", 0.5, 1), ("B/Clip.safetensors", -0.25, 0)]
+
+
+NODE_CLASS_MAPPINGS = {"FunCodeTinySource": TinySource}
+
+
+def create_fixtures(base):
+    import shutil
+    import av
+    from PIL import Image, ImageDraw
+    from fractions import Fraction
+
+    base = Path(base)
+    models = base / "models"
+    models.mkdir(parents=True, exist_ok=False)
+    plugin = base / "custom_nodes" / "FunCode_Lora_Test"
+    plugin.mkdir(parents=True)
+    shutil.copyfile(__file__, plugin / "__init__.py")
+    colors = [("#223654", "#a5d9e4"), ("#7d4448", "#ffc89c"), ("#2b544d", "#bfdd9a"), ("#524876", "#e1c1ed")]
+    paths = ["loras/A/Blue", "loras/A/子目录/晚霞 v1.1", "loras/B/Clip", "loras/B/Blue", "loras/B/No preview",
+             "checkpoints/Base/Scene", "diffusion_models/Base/Scene", "embeddings/Test/Token"]
+    paths += [f"loras/Set/Style {i:03d}" for i in range(120)]
+    for i, name in enumerate(paths):
+        p = models / (name + ".safetensors")
+        write_lora(p, "light, " + p.stem, float(i + 1))
+        if "No preview" in name:
+            continue
+        bg, fg = colors[i % 4]
+        image = Image.new("RGB", (320, 430), bg)
+        draw = ImageDraw.Draw(image)
+        x = 56 + (i * 47) % 120
+        draw.ellipse((x, 60, x + 110, 170), fill=fg)
+        draw.polygon([(0, 265), (100, 190), (240, 295), (320, 260), (320, 430), (0, 430)], fill=fg)
+        draw.polygon([(0, 320), (160, 380), (320, 285), (320, 430), (0, 430)], fill=bg)
+        if name.endswith("Clip"):
+            with av.open(str(p.with_suffix(".mp4")), mode="w") as out:
+                stream = out.add_stream("libx264", rate=Fraction(12))
+                stream.width, stream.height, stream.pix_fmt = 320, 430, "yuv420p"
+                for k in range(24):
+                    frame = image.copy()
+                    ImageDraw.Draw(frame).ellipse((30 + 9*k, 290, 70 + 9*k, 330), fill=bg)
+                    out.mux(stream.encode(av.VideoFrame.from_image(frame)))
+                out.mux(stream.encode())
+        else:
+            if i == 3:
+                folder = p.with_suffix("")
+                folder.mkdir()
+                p = folder / "example.jpeg"
+            image.save(p.with_suffix(".jpg"))
+
+
+if __name__ == "__main__":
+    import sys
+    create_fixtures(sys.argv[1])

@@ -1,0 +1,226 @@
+{
+  "id": "e667acc2-5a0a-47eb-982c-f2fa8f73e782",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        60,
+        155
+      ],
+      "size": [
+        300,
+        92
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "title": "选择基础扩散模型",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "LoraStackModelOnlyFunCodeNode",
+      "pos": [
+        400,
+        155
+      ],
+      "size": [
+        560,
+        161
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "name": "lora_stack",
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": null
+        },
+        {
+          "name": "trigger_word",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "loaded_loras",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraStackModelOnlyFunCodeNode",
+        "funcode_auto_height": true
+      },
+      "widgets_values": [
+        "{\"rows\":[],\"solo\":null}"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "PreviewAny",
+      "pos": [
+        1010,
+        155
+      ],
+      "size": [
+        360,
+        155
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "title": "触发词 · trigger_word",
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "pos": [
+        1010,
+        390
+      ],
+      "size": [
+        360,
+        155
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "title": "已加载标签 · loaded_loras",
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 5,
+      "type": "Note",
+      "pos": [
+        60,
+        355
+      ],
+      "size": [
+        300,
+        210
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "title": "运行前",
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "1. 在左上方选择本机已有的扩散模型。\n2. 在中间点击「选择 LoRA」，选择与基础模型兼容的模型并点「使用」。\n3. 关闭图库，调整顺序、开关和权重，再运行。右侧会显示两路文本。\n\n本示例不采样。正式使用时，把 model 接到采样器。"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      1,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      2,
+      2,
+      4,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.9,
+      "offset": [
+        60,
+        60
+      ]
+    }
+  },
+  "version": 0.4
+}

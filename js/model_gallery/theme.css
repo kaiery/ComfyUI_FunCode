@@ -1,0 +1,21 @@
+/* ComfyUI updates the inherited palette on the document, including inside shadow roots. */
+:host {
+    color-scheme: inherit;
+    --fc-panel: var(--comfy-menu-bg, var(--popover, Canvas));
+    --fc-text: var(--fg-color, var(--foreground, CanvasText));
+    --fc-node: var(--component-node-background, var(--fc-panel));
+    --fc-control: var(--component-node-widget-background, var(--comfy-input-bg, ButtonFace));
+    --fc-header: var(--node-header, var(--fc-control));
+    --fc-line: var(--interface-stroke, var(--border-color, ButtonBorder));
+    --fc-hover: var(--interface-panel-hover-surface, var(--content-hover-bg, var(--fc-control)));
+    --fc-secondary: color-mix(in srgb, var(--fc-text) 70%, var(--fc-node));
+    --fc-primary: var(--primary, var(--primary-bg, Highlight));
+    --fc-accent: color-mix(in srgb, var(--fc-primary) 45%, var(--fc-text));
+    --fc-selected: color-mix(in srgb, var(--fc-primary) 16%, var(--fc-node));
+    --fc-warn: color-mix(in srgb, var(--warning, #de8c04) 52%, var(--fc-text));
+    --fc-danger: color-mix(in srgb, var(--error-text, #ec4747) 55%, var(--fc-text));
+    --fc-success: var(--success, #21965f);
+    --fc-scroll: color-mix(in srgb, var(--fc-text) 36%, transparent);
+    --fc-shadow: var(--interface-floating-panel-shadow, 0 6px 24px #0003);
+    color: var(--fc-text);
+}

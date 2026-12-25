@@ -1,0 +1,53 @@
+import { mediaUrl, playPreview } from "../model_gallery/media.js";
+import { basename } from "../model_gallery/catalog.js";
+
+export class FloatingPreview {
+    schedule(row, item, info, version) {
+        this.hide();
+        this.timer = setTimeout(() => {
+            if (!row.isConnected || info.error) return;
+            const host = document.createElement("div");
+            host.className = "funcode-lora-preview";
+            this.host = host;
+            const root = host.attachShadow({ mode: "open" });
+            root.innerHTML = `<link rel="stylesheet" href="${new URL("./style.css", import.meta.url).href}">
+                <div class="popover"><div class="preview"><img alt="暂无预览"></div>
+                <strong></strong><span class="path"></span><span class="meta"></span><div class="words"></div></div>`;
+            const get = selector => root.querySelector(selector);
+            get("strong").textContent = basename(item.path);
+            get(".path").textContent = item.path;
+            const base = info.base || (item.path.includes("/") ? item.path.split("/")[0] + "（目录）" : "");
+            get(".meta").textContent = [base, (info.size / 1048576).toFixed(1) + " MB"].filter(Boolean).join(" · ");
+            get(".words").textContent = info.triggers.join(", ") || "未记录触发词";
+            const rect = row.getBoundingClientRect();
+            const position = () => {
+                if (this.host !== host) return;
+                const width = host.offsetWidth;
+                const x = rect.right + 12 + width <= innerWidth ? rect.right + 12 : rect.left - 12 - width;
+                host.style.left = Math.max(6, Math.min(innerWidth - width - 6, x)) + "px";
+                host.style.top = Math.max(6, Math.min(innerHeight - host.offsetHeight - 6,
+                    rect.top + (rect.height - host.offsetHeight) / 2)) + "px";
+            };
+            host.style.cssText = "position:fixed;z-index:100000;pointer-events:none;visibility:hidden";
+            get("link").onload = () => {
+                position();
+                host.style.visibility = "visible";
+            };
+            document.body.append(host);
+            this.observer = new ResizeObserver(position);
+            this.observer.observe(host);
+            const img = get("img");
+            img.src = mediaUrl(item, "hover", version);
+            img.onerror = () => { img.hidden = true; };
+            if (info.video) this.stop = playPreview(get(".preview"), item, version);
+        }, 300);
+    }
+
+    hide() {
+        clearTimeout(this.timer);
+        this.observer?.disconnect();
+        this.stop?.();
+        this.host?.remove();
+        this.stop = this.host = this.observer = null;
+    }
+}

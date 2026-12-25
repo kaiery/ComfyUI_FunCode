@@ -60,6 +60,10 @@ pip-delete-this-directory.txt
 !/tests/test_text_compare.py
 !/tests/text_compare.test.cjs
 !/tests/text_compare.browser.test.cjs
+!/tests/test_lora_stack.py
+!/tests/lora_stack.test.cjs
+!/tests/lora_stack.browser.test.cjs
+!/tests/lora_stack_fixture.py
 htmlcov/
 .tox/
 .nox/
@@ -237,6 +241,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-docs/
+/docs/*
+!/docs/LoRA栈与模型图库开发需求.md
 
 tempFiles/
