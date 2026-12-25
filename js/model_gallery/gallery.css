@@ -4,7 +4,6 @@
 [hidden] { display: none !important; }
 dialog {
     --caption-height: 39px;
-    --glass: color-mix(in srgb, var(--fc-panel) 67%, transparent);
     --mark: #007a4b;
     display: grid;
     grid-template: 50px minmax(0,1fr) / clamp(175px, 14vw, 260px) minmax(0,1fr);
@@ -170,11 +169,16 @@ input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
 }
 .funcode-gallery-card:hover .art img { transform: scale(1.04); }
 .art video { background: var(--fc-node); }
+/* Keep overlays on photos and videos consistent across ComfyUI palettes. */
 .filename, .tools b, .tools button, .movie {
-    background: var(--glass);
-    -webkit-backdrop-filter: blur(12px) saturate(135%);
-    backdrop-filter: blur(12px) saturate(135%);
+    --glass-tint: #171718;
+    background: color-mix(in srgb, var(--glass-tint) 30%, transparent);
+    color: white;
+    -webkit-backdrop-filter: blur(7px) saturate(155%) contrast(82%);
+    backdrop-filter: blur(7px) saturate(155%) contrast(82%);
 }
+.filename, .tools b { text-shadow: 0 0 2px var(--glass-tint), 0 1px 2px var(--glass-tint); }
+.tools svg, .movie svg { filter: drop-shadow(0 0 1.5px var(--glass-tint)); }
 .filename {
     position: absolute;
     inset: auto 0 0;
@@ -182,7 +186,6 @@ input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
     line-height: var(--caption-height);
     padding: 0 11px;
     box-shadow: inset 0 1px #fff3;
-    color: var(--fc-text);
     font-size: 13px;
     font-weight: 500;
     pointer-events: none;
@@ -199,7 +202,6 @@ input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
 }
 .tools b, .tools button, .movie {
     height: 25px;
-    color: var(--fc-text);
     box-shadow: 0 1px 4px #0002, inset 0 0 0 1px #fff3;
     border-radius: 5px;
     font-size: 11px;
@@ -208,10 +210,13 @@ input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
 }
 .tools b { margin-right: auto; font-weight: 700; }
 .tools button { width: 25px; }
-.tools button:enabled:hover { background: color-mix(in srgb, var(--fc-panel) 85%, transparent); }
+.tools button:enabled:hover {
+    color: white;
+    background: color-mix(in srgb, var(--glass-tint) 48%, transparent);
+}
 .tools svg, .added svg, .movie svg { width: 14px; height: 14px; }
 .tools button:disabled { opacity: 1; }
-.tools button:disabled svg { opacity: .62; }
+.tools button:disabled svg { opacity: .75; }
 .movie, .added { position: absolute; bottom: calc(var(--caption-height) + 8px); pointer-events: none; }
 .movie { left: 8px; }
 .added {

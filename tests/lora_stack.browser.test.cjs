@@ -322,19 +322,39 @@ for (const vue of [false, true]) {
             assert.ok(await originalRow.evaluate(el => el.isConnected));
             await open();
             await card(blue).waitFor();
-            for (const palette of ["light", "dark", initialPalette]) {
+            const checkGlass = async (locator, count, opacity) => {
+                const layers = await locator.evaluateAll(elements => {
+                    const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+                    return elements.map(el => {
+                        const css = getComputedStyle(el);
+                        const icon = el.querySelector("svg");
+                        ctx.clearRect(0, 0, 1, 1);
+                        ctx.fillStyle = css.backgroundColor;
+                        ctx.fillRect(0, 0, 1, 1);
+                        return {
+                            rgba: [...ctx.getImageData(0, 0, 1, 1).data],
+                            color: getComputedStyle(icon || el).color,
+                            shadow: icon ? getComputedStyle(icon).filter : css.textShadow,
+                        };
+                    });
+                });
+                assert.equal(layers.length, count);
+                for (const { rgba, color, shadow } of layers) {
+                    // Allow for canvas rounding when reading a translucent pixel.
+                    assert.ok([23, 23, 24, opacity * 255].every((v, i) => Math.abs(rgba[i] - v) <= 2));
+                    assert.equal(color, "rgb(255, 255, 255)");
+                    assert.ok(shadow.includes("rgb(23, 23, 24)"));
+                }
+            };
+            const copy = card(blue).locator("[data-action=copy]");
+            for (const palette of ["light", "dark", "nord", "solarized", initialPalette]) {
                 await switchPalette(palette);
                 await checkPalette(gallery.locator("dialog"), "--comfy-menu-bg");
-                const caption = card(blue).locator(".filename");
-                const style = await caption.evaluate(el => {
-                    const css = getComputedStyle(el);
-                    const ctx = new OffscreenCanvas(1, 1).getContext("2d");
-                    ctx.fillStyle = css.backgroundColor;
-                    ctx.fillRect(0, 0, 1, 1);
-                    return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], scheme: css.colorScheme };
-                });
-                assert.equal(style.scheme, palette);
-                assert.ok(style.alpha > 0 && style.alpha < 255);
+                await gallery.locator("#location").hover();
+                await checkGlass(card(blue).locator(".filename,.tools b,.tools button"), 5, 0.30);
+                await checkGlass(card(clip).locator(".movie"), 1, 0.30);
+                await copy.hover();
+                await checkGlass(copy, 1, 0.48);
             }
             await close();
             assert.deepEqual(await read(), before);
