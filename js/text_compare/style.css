@@ -1,0 +1,155 @@
+:host {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    /* Keep long text out of the intrinsic height of the Nodes 2.0 grid. */
+    contain: size layout;
+    color-scheme: dark;
+    container-type: inline-size;
+    pointer-events: none;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+main {
+    position: relative;
+    display: grid;
+    width: 100%;
+    height: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) 36px;
+    overflow: hidden;
+    border: 1px solid #41454c;
+    border-radius: 7px;
+    background: #1b1d22;
+    color: #e2e5eb;
+    font: 12px/1.4 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+section {
+    display: grid;
+    grid-template-rows: 38px minmax(0, 1fr);
+    min-width: 0;
+    pointer-events: auto;
+}
+section.b { box-shadow: -1px 0 #40444c; }
+.a { --ink: #ffb5b6; --shade: #5a292d; }
+.b { --ink: #9fe6be; --shade: #204a35; }
+header, footer, button, #stats {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+header, footer { background: #262930; }
+header {
+    padding: 0 10px 0 12px;
+    border-bottom: 1px solid #393d45;
+    font-weight: 550;
+    font-size: 13px;
+}
+header b {
+    width: 20px;
+    border-radius: 4px;
+    font: 600 12px/20px system-ui, sans-serif;
+    text-align: center;
+    background: var(--shade);
+    color: var(--ink);
+}
+.count {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 400;
+    color: #aeb5c0;
+}
+button, select {
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    font: inherit;
+    color: #c3cbd6;
+    cursor: pointer;
+    pointer-events: auto;
+}
+button {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    justify-content: center;
+    flex-shrink: 0;
+}
+button.copy { width: 22px; height: 22px; }
+button:hover:enabled, select:hover { background: #3d424d; color: #fff; }
+button:disabled { cursor: default; opacity: .4; }
+button:focus-visible, select:focus-visible { outline: 1px solid #99caff; }
+button[data-result=done] { color: #85e1ad; }
+button[data-result=error] { color: #ff9c97; }
+svg { width: 16px; height: 16px; }
+.pane {
+    position: relative;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: #555c66 transparent;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    padding: 12px 8px 14px 14px;
+    outline: none;
+    cursor: text;
+    user-select: text;
+    font: 14px/24px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+.pane:focus-visible { box-shadow: inset 0 0 0 1px #7999bc; }
+.line {
+    white-space: break-spaces;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    unicode-bidi: plaintext;
+}
+.gap {
+    background: repeating-linear-gradient(135deg, #ffffff04 0 4px, #ffffff0d 4px 5px);
+    user-select: none;
+}
+mark {
+    background: var(--shade);
+    color: var(--ink);
+    border-radius: 2px;
+    box-shadow: 0 1px var(--shade), 0 -1px var(--shade);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+mark.active { outline: 1px solid #f2ce82; outline-offset: 1px; }
+mark.newline::before { content: "↵"; }
+::selection { background: #355e9c; color: white; }
+#empty {
+    position: absolute;
+    inset: 38px 0 36px;
+    margin: auto;
+    height: fit-content;
+    width: fit-content;
+    padding: 8px 16px;
+    background: #1b1d22;
+    color: #aeb5c0;
+    font-size: 13px;
+}
+footer {
+    grid-column: 1 / -1;
+    gap: 4px;
+    padding: 0 18px 0 13px;
+    border-top: 1px solid #393d45;
+}
+#stats { margin-right: auto; gap: 14px; color: #bfc6d0; }
+#stats span { color: var(--ink); }
+#batch { padding: 2px; background: #343842; }
+#position { min-width: 56px; text-align: center; color: #cbd1da; }
+#sync { width: auto; padding: 0 6px; gap: 4px; margin-left: 6px; }
+#sync[aria-pressed=true] { background: #2c4055; color: #a5d3ff; }
+@container (max-width: 510px) {
+    #sync span { display: none; }
+    #stats { gap: 8px; }
+    footer { gap: 1px; padding-left: 7px; }
+    header { gap: 5px; padding: 0 7px; }
+}

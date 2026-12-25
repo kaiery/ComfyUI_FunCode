@@ -1,0 +1,67 @@
+{
+  "id": "ee8ddd6f-6e70-4c8d-b3d3-cab71869b667",
+  "revision": 0,
+  "last_node_id": 3,
+  "last_link_id": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "PrimitiveStringMultiline",
+      "title": "A · 原始提示词",
+      "pos": [60, 130],
+      "size": [330, 210],
+      "order": 0,
+      "mode": 0,
+      "flags": {},
+      "inputs": [],
+      "outputs": [{ "name": "STRING", "type": "STRING", "links": [1] }],
+      "properties": { "Node name for S&R": "PrimitiveStringMultiline" },
+      "widgets_values": [
+        "场景 01  /  雨后的车站\n\n黄昏，站台尽头只亮着一盏灯。\n穿红色风衣的女人站在黄线外，手里握着一张旧车票。\n她没有回头。\n\n镜头从车窗倒影缓慢推近。\n远处传来一声汽笛。\n\n35mm lens, warm light, 8K"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "PrimitiveStringMultiline",
+      "title": "B · 修改后提示词",
+      "pos": [60, 405],
+      "size": [330, 210],
+      "order": 1,
+      "mode": 0,
+      "flags": {},
+      "inputs": [],
+      "outputs": [{ "name": "STRING", "type": "STRING", "links": [2] }],
+      "properties": { "Node name for S&R": "PrimitiveStringMultiline" },
+      "widgets_values": [
+        "场景 01  /  雨后的车站\n\n清晨，站台尽头只亮着一盏灯。\n穿白色风衣的女人站在黄线外，手里握着一张旧车票。\n\n镜头从车窗倒影缓慢拉远。\n远处传来一声汽笛。\n她抬起头，看向驶来的列车。\n\n50mm lens, cool light, 4K"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "TextCompareFunCodeNode",
+      "pos": [480, 150],
+      "size": [800, 450],
+      "order": 2,
+      "mode": 0,
+      "flags": {},
+      "inputs": [
+        { "name": "text_a", "type": "STRING", "link": 1 },
+        { "name": "text_b", "type": "STRING", "link": 2 }
+      ],
+      "outputs": [
+        { "name": "text_a", "type": "STRING", "links": null },
+        { "name": "text_b", "type": "STRING", "links": null }
+      ],
+      "properties": { "Node name for S&R": "TextCompareFunCodeNode" },
+      "widgets_values": []
+    }
+  ],
+  "links": [
+    [1, 1, 0, 3, 0, "STRING"],
+    [2, 2, 0, 3, 1, "STRING"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": { "ds": { "scale": 1, "offset": [0, 0] } },
+  "version": 0.4
+}

@@ -57,6 +57,9 @@ pip-delete-this-directory.txt
 !/tests/video_compare.test.cjs
 !/tests/video_compare.browser.test.cjs
 !/tests/nodes2.browser.test.cjs
+!/tests/test_text_compare.py
+!/tests/text_compare.test.cjs
+!/tests/text_compare.browser.test.cjs
 htmlcov/
 .tox/
 .nox/

@@ -14,6 +14,7 @@ const cases = [
     ["LoadImage", "IMAGE", "H3ImageReferenceConditioningFunCodeNode", "image_reference"],
     ["CanvasDataFunCodeNode", "CANVAS_DATA", "CanvasEditorFunCodeNode", "canvas_data"],
     ["PrimitiveString", "STRING", "PromptGroupsFunCodeNode", "group_1_text"],
+    ["PrimitiveString", "STRING", "TextCompareFunCodeNode", "text_a"],
     ["CheckpointLoaderSimple", "CLIP", "H3ImageReferenceConditioningFunCodeNode", "clip"],
     ["CheckpointLoaderSimple", "VAE", "H3ImageReferenceConditioningFunCodeNode", "vae"],
     ["CreateVideo", "VIDEO", "MemoryCleanupFunCodeNode", "data"],

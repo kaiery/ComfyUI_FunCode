@@ -19,6 +19,7 @@
   - **Canvas Editor FunCode** 可视化编辑画布并导出合成图像。
 - **FunCode/Prompt**
   - **Prompt Groups FunCode** 按组编辑和组合提示词，支持外接文本与本地预设。
+  - **Text Compare FunCode** 左右对比两路文本，标出删除和新增的文字，可分别复制原文。
 - **FunCode/Video**
   - **Preview Video FunCode** 支持本地选片和上游 VIDEO 预览，接线后可点击左下角磁盘开关自动保存。
   - **Video Compare FunCode** 支持两路视频同步播放、滑动和并排对比、A/B 切换、逐帧放大与区间循环。
@@ -88,7 +89,7 @@
 | `VIDEO` | Preview Video、Video Compare |
 | `IMAGE` | Canvas Data、Any LLM、智能分块规划、自动图像配准、H3 Image 参考编码 |
 | `CANVAS_DATA` | Canvas Editor |
-| `STRING` | Prompt Groups 的第一个外接文本端口 |
+| `STRING` | Prompt Groups 的第一个外接文本端口、Text Compare 的 A 侧 |
 | `CLIP`、`VAE` | H3 Image 参考编码的对应端口 |
 | 上述类型及 `MODEL`、`LATENT`、`CONDITIONING`、`MASK`、`AUDIO` | Memory Cleanup 的通用输入 |
 
@@ -168,6 +169,14 @@
 - 点击 **+ Group** 添加分组。勾选的分组按界面顺序输出，工作流保存各组文本和输入框高度。
 - 外接文本覆盖对应组的手写内容。用 **Up** 或 **Down** 调整顺序时，连线跟随原组。断开后使用该组保存的文本。
 - 旧工作流若曾调序或重开后修改过提示词，建议首次打开时用 Preview Any 核对输出，已覆盖的旧数据无法自动还原。
+
+### Text Compare FunCode
+
+在 **FunCode → Prompt** 添加 **Text Compare FunCode**，也可以搜索“文本对比”。将原文接到 `text_a`，改写稿接到 `text_b`，运行后在节点里左右对照。两路 `STRING` 均需接线，输出可留空，也可把两份原文继续传给下游。
+
+- 左侧红色表示删除，右侧绿色表示新增。斜纹空位用于对齐段落。底部箭头逐处定位差异，可关闭同步滚动。使用 Nodes 2.0 时先点一下文本区，再用滚轮阅读。
+- 点击各栏右上角的复制图标可复制该侧全文，也可以选中文字后按 `Ctrl+C`。修改上游文本后需重新运行。
+- [示例工作流](./workflows/Text_Compare_FunCode.json) 使用两个内置多行文本节点，无需模型。详见[文本对比说明](./prompt/Text_Compare_FunCode.md)。
 
 ### Preview Video FunCode
 
