@@ -1,32 +1,17 @@
 import { app } from "../../scripts/app.js";
 import { StackPanel } from "./lora_stack/view.js";
+import { addGalleryWidget } from "./model_gallery/panel.js";
 
 const TYPE = "LoraStackModelOnlyFunCodeNode";
 const ROW_HEIGHT = 36;
 const PANEL_INSET = 5;
 const MIN_PANEL = 2 * PANEL_INSET + 31 + 6 + ROW_HEIGHT;
-const CORNER = 16;
-// Classic gives the DOM widget the 12px bottom padding reserved by Nodes 2.0.
-const minHeight = () => MIN_PANEL - (app.extensionManager.setting.get("Comfy.VueNodes.Enabled") === false ? 12 : 0);
 
 function addStackWidget(node, name) {
     const panel = new StackPanel();
     panel.host.style.setProperty("--row-height", ROW_HEIGHT + "px");
     panel.host.style.setProperty("--panel-inset", PANEL_INSET + "px");
-    const widget = node.addDOMWidget(name, "funcode_lora_list", panel.host, {
-        hideOnZoom: false, hideInPanel: true, margin: 0,
-        getMinHeight: minHeight,
-        getValue: () => panel.value,
-        setValue: value => { panel.value = value; },
-        onDraw(w) {
-            // Reserve the Classic canvas handle; Nodes 2.0 manages its own geometry.
-            w.width = Math.max(1, node.size[0] - CORNER);
-            if (!panel.host.style.width) panel.host.style.width = `calc(100% + ${CORNER}px)`;
-        },
-    });
-    // The canvas adds the output-label width to the widget's minimum.
-    widget.computeLayoutSize = () => ({ minWidth: 316, minHeight: minHeight() });
-    widget.serializeValue = () => panel.value;
+    const widget = addGalleryWidget(node, name, panel, "funcode_lora_list", MIN_PANEL, 316);
     widget.stackPanel = panel;
     return { widget };
 }

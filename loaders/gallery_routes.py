@@ -8,7 +8,7 @@ from aiohttp import web
 
 from . import gallery_backup, gallery_store as store
 from .lora_metadata import _cached_base, _header, automatic_metadata, base_model, unique_words
-from .model_catalog import VIDEOS, _media_names, companions, list_models, path_key, resolve_model, stamp
+from .model_catalog import VIDEOS, _media_names, companions, embedding_text, list_models, path_key, resolve_model, stamp
 from .model_preview import _still, artwork, selected_artwork, thumbnail
 
 CACHES = {"thumbnail": _still, "header": _header, "base": _cached_base, "media": _media_names}
@@ -32,6 +32,8 @@ def _describe(kind, name, model, edit):
                   triggers=fields.get("triggers") or words, base=fields.get("base") or base)
     if fields.get("alias"):
         result["alias"] = fields["alias"]
+    if kind == "embeddings":
+        result["embedding"] = embedding_text(name)
     if fields.get("base"):
         result["manualBase"] = True
     if fields.get("cover"):
@@ -53,7 +55,7 @@ def _read(action, query, user):
     if action == "presets":
         return web.json_response(dict(presets=store.presets(user), caseInsensitive=path_key("A") == "a"))
     if action == "list":
-        result = list_models(query.get("tab"))
+        result = list_models(query.get("tab"), query.get("kind"))
         store.decorate(result["items"], user)
         return web.json_response(result)
     kind, name = query.get("kind"), query.get("path")

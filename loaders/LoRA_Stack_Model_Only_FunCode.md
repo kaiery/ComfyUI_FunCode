@@ -2,6 +2,8 @@
 
 在 `FunCode/Loaders` 中添加节点，也可以搜索「LoRA 栈」。节点使用 ComfyUI 原生 `LoraLoaderModelOnly`，只给 MODEL 加载 LoRA。CLIP 保持原接线。
 
+要用相同的图库选择基础模型，可以把 [Checkpoint Loader 或 Diffusion Model Loader](Model_Loaders_FunCode.md) 的 `MODEL` 接到栈的 `model` 输入。也可以直接打开[扩散模型与 LoRA 栈示例](../workflows/Diffusion_Model_Loader_FunCode.json)。
+
 ## 快速试用
 
 1. 打开[示例工作流](../workflows/LoRA_Stack_Model_Only_FunCode.json)，在左侧选择本机已有的基础扩散模型。示例不附带模型文件。

@@ -1,5 +1,5 @@
 import { mediaUrl, playPreview } from "../model_gallery/media.js";
-import { label } from "../model_gallery/catalog.js";
+import { label, modelSize } from "../model_gallery/catalog.js";
 import { canPlay, settings } from "../model_gallery/settings.js";
 
 export class FloatingPreview {
@@ -20,13 +20,14 @@ export class FloatingPreview {
                     <div class="words"></div>
                 </div></div>`;
             const get = selector => root.querySelector(selector);
-            const path = label(item.path);
+            const path = label(item.path, info.embedding);
             const start = path.lastIndexOf("/") + 1;
             get(".path span").textContent = path.slice(0, start);
             get(".path strong").textContent = path.slice(start);
             get(".meta strong").textContent = info.base;
-            get(".meta span").textContent = (info.base ? " · " : "") + (info.size / 1048576).toFixed(1) + " MB";
+            get(".meta span").textContent = (info.base ? " · " : "") + modelSize(info.size);
             const words = get(".words");
+            words.hidden = item.kind !== "loras";
             words.textContent = info.triggers.join(", ") || "暂无触发词";
             words.classList.toggle("no-words", !info.triggers.length);
             const rect = row.getBoundingClientRect();

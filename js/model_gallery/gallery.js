@@ -3,9 +3,9 @@ import { button, copyText, icon, mediaUrl, post, request } from "./media.js";
 import { ModelGrid } from "./model_card.js";
 import { baseFilter } from "./base_filter.js";
 import { openEditor } from "./editor.js";
-import { loadSettings, openSettings, settings } from "./settings.js";
+import { galleryEvents, loadSettings, openSettings, settings } from "./settings.js";
 
-const tabs = { loras: "LoRA", checkpoints: "Checkpoint", embeddings: "Embedding" };
+const labels = { loras: "LoRA", checkpoints: "Checkpoint", diffusion_models: "扩散模型", embeddings: "Embedding" };
 const storageKey = tab => "FunCode.ModelGallery.v1." + tab;
 const scaleKey = storageKey("cardScale");
 
@@ -17,7 +17,14 @@ function preferences(tab) {
     }
 }
 
-export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing, allowed = "loras" }) {
+export function openModelGallery({ added, onUse, onRemove, onClose, replacing, allowed = "loras" }) {
+    const single = allowed !== "loras";
+    const initialTab = allowed === "diffusion_models" ? "checkpoints" : allowed;
+    const restricted = single && initialTab === "checkpoints";
+    const tabs = { loras: labels.loras, checkpoints: restricted ? labels[allowed] : labels.checkpoints,
+        embeddings: labels.embeddings };
+    const preferenceKey = key => restricted && key === initialTab ? "picker." + allowed : key;
+    const incompatible = single ? "此节点仅可选择 " + labels[allowed] : "此类别无法加入 LoRA 栈";
     const host = document.createElement("div");
     host.className = "funcode-model-gallery";
     const root = host.attachShadow({ mode: "open" });
@@ -43,6 +50,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
                     </label>
                     <button id="reset-size" title="恢复默认卡片大小" aria-label="恢复默认卡片大小">100%</button>
                     <label id="added"><input type="checkbox">已添加</label>
+                    <button id="locate" hidden title="清除筛选并定位已选模型">${icon("tick")}定位已选</button>
                     <select id="order" aria-label="排序">
                         <option value="asc">名称 ↑</option><option value="desc">名称 ↓</option>
                         <option value="new">最近修改</option><option value="old">最早修改</option>
@@ -71,15 +79,15 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
     const search = get("input[type=search]"), scope = get("#scope"), order = get("#order");
     const onlyAdded = get("#added input"), empty = get("#empty"), toast = get("output");
     const size = get("#size"), resetSize = get("#reset-size");
-    const favorites = get("#favorites");
+    const favorites = get("#favorites"), locate = get("#locate");
     const base = baseFilter(dialog, apply, drawResults);
     try { size.value = localStorage.getItem(scaleKey) || size.defaultValue; } catch { /* storage disabled */ }
     const state = {
-        width: 168, height: 218, scale: size.valueAsNumber / 100,
+        width: 168, height: 218, scale: size.valueAsNumber / 100, allowed, single,
         // Map catalog spelling to the exact path saved in the workflow.
         added: new Map(added.map(path => [path, path])), index: new Map(), busy: true,
     };
-    let tab, directory, expanded, items, treeRoot, controller, closed = false;
+    let tab, directory, expanded, items, treeRoot, controller, selectedKey, closed = false;
     let toastTimer, searchTimer;
     function notice(message) {
         clearTimeout(toastTimer);
@@ -90,8 +98,8 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
 
     function select(key) {
         const item = state.index.get(key);
-        if (item.kind !== allowed) return notice("此类别无法加入 LoRA 栈");
-        if (state.added.has(item.path) && (replacing || !onRemove)) return notice("已在列表中");
+        if (item.kind !== allowed) return notice(incompatible);
+        if (!single && state.added.has(item.path) && (replacing || !onRemove)) return notice("已在列表中");
         state.pending = state.pending === key ? null : key;
         grid.updateCards();
     }
@@ -146,6 +154,10 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
             return;
         }
         if (key !== state.pending || item.kind !== allowed) return;
+        if (single && action === "use") {
+            onUse(item.path);
+            return close();
+        }
         if (action === "use" && !state.added.has(item.path)) {
             if (!onUse(item.path)) return notice("已在列表中");
             state.added.set(item.path, item.path);
@@ -254,7 +266,7 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         get("#total").textContent = results.length.toLocaleString() + " 个模型";
         get("#base-progress").textContent = progress;
         empty.textContent = results.length ? "" : progress || (items.length ? "没有匹配的模型" : "本类别暂无模型");
-        grid.setFiles(results.map(keyOf), { preservePosition });
+        grid.setFiles(results.map(keyOf), { preservePosition, locate: restore?.locate });
         if (restore?.filename && (restore.index || restore.offset)) grid.anchor = restore;
     }
 
@@ -265,19 +277,19 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         if (!search.value && !onlyAdded.checked && !state.favorites && (base.value === null || settings.rememberBase)) {
             prefs.anchor = grid.captureAnchor();
         }
-        try { localStorage.setItem(storageKey(tab), JSON.stringify(prefs)); } catch { /* storage disabled */ }
+        try { localStorage.setItem(storageKey(preferenceKey(tab)), JSON.stringify(prefs)); } catch { /* storage disabled */ }
     }
 
     async function load(next, refresh = false) {
         save();
         // A completed import must reach the stacks even if the gallery closes during the scan.
-        if (refresh) onRefresh?.();
+        if (refresh) galleryEvents.dispatchEvent(new Event("refresh"));
         base.close();
         base.stop();
         get(".base-filter").hidden = true;
         controller?.abort();
         const current = controller = new AbortController();
-        const prefs = preferences(next);
+        const prefs = preferences(preferenceKey(next));
         tab = next;
         state.busy = true;
         state.pending = null;
@@ -289,8 +301,10 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         get("#location").textContent = "";
         get("#total").textContent = "";
         get("#base-progress").textContent = "";
-        get("#mode").textContent = tab !== allowed ? "此类别无法加入 LoRA 栈" : replacing ? "选择替换模型" : "";
-        get("#added").hidden = tab !== allowed;
+        get("#mode").textContent = tab !== initialTab ? incompatible : replacing ? "选择替换模型" : "";
+        get("#added").hidden = single || tab !== initialTab;
+        selectedKey = null;
+        locate.hidden = true;
         if (!refresh) {
             search.value = "";
             scope.value = "current";
@@ -304,19 +318,26 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
             button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
         }
         try {
-            const [response] = await Promise.all([request("list", { tab }, current.signal), loadSettings(refresh)]);
+            const scoped = restricted && tab === initialTab;
+            const query = scoped ? { tab, kind: allowed } : { tab };
+            const [response] = await Promise.all([request("list", query, current.signal), loadSettings(refresh)]);
             if (closed || controller !== current) return;
-            items = response.items;
+            items = scoped ? response.items.filter(item => item.kind === allowed) : response.items;
             state.windowsOrder = response.windowsOrder;
-            if (tab === allowed && response.caseInsensitive && state.added.size) {
+            if (tab === initialTab && response.caseInsensitive && state.added.size) {
                 const catalog = new Map(items.map(({ path }) => [path.toLowerCase(), path]));
                 state.added = new Map([...state.added.values()].map(path =>
                     [catalog.get(path.toLowerCase()) ?? path, path]));
             }
             state.index = new Map(items.map(item => [keyOf(item), item]));
+            if (single && tab === initialTab && state.added.size) {
+                selectedKey = allowed + "/" + state.added.keys().next().value;
+                locate.hidden = !state.index.has(selectedKey);
+            }
             base.reset(refresh ? base.value : settings.rememberBase ? prefs.base : null);
             get(".base-filter").hidden = false;
             treeRoot = directoryTree(items, tab, response.folderNames);
+            if (scoped) treeRoot = treeRoot.children.get(allowed);
             directory = prefs.directory && items.some(item => keyOf(item).startsWith(prefs.directory))
                 ? prefs.directory : treeRoot.path;
             expanded = new Set(prefs.expanded || [treeRoot.path]);
@@ -342,9 +363,25 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
         grid.dispose();
         dialog.close();
         host.remove();
+        onClose?.();
     }
     get("[data-action=close]").onclick = close;
     get("[data-action=refresh]").onclick = () => load(tab, true);
+    locate.onclick = () => {
+        if (state.busy || !selectedKey || !state.index.has(selectedKey)) return;
+        search.value = "";
+        scope.value = "current";
+        state.favorites = false;
+        favorites.setAttribute("aria-pressed", "false");
+        base.reset(null);
+        directory = selectedKey.slice(0, selectedKey.lastIndexOf("/") + 1);
+        for (let i = directory.indexOf("/"); i >= 0; i = directory.indexOf("/", i + 1)) {
+            expanded.add(directory.slice(0, i + 1));
+        }
+        drawTree();
+        tree.querySelector(".current")?.scrollIntoView({ block: "nearest" });
+        apply({ locate: selectedKey });
+    };
     favorites.onclick = () => {
         state.favorites = !state.favorites;
         favorites.setAttribute("aria-pressed", String(state.favorites));
@@ -373,6 +410,6 @@ export function openModelGallery({ added, onUse, onRemove, onRefresh, replacing,
     dialog.addEventListener("wheel", event => event.stopPropagation());
     document.body.append(host);
     dialog.showModal();
-    load(allowed);
+    load(initialTab);
     return close;
 }

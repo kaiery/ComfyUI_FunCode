@@ -1,11 +1,20 @@
 export const kinds = { loras: "LoRA", checkpoints: "CKPT", diffusion_models: "DM", embeddings: "EMB" };
-export const label = path => path.replace(/\.[^./]+$/, "");
-export const basename = path => label(path).split("/").at(-1);
+// When the native embedding token requires a suffix, keep it visible too.
+export const label = (path, embedding) => embedding?.replaceAll("\\", "") === "embedding:" + path
+    ? path : path.replace(/\.[^./]+$/, "");
+export const basename = (path, embedding) => label(path, embedding).split("/").at(-1);
 export const keyOf = item => item.kind + "/" + item.path;
+
+export function modelSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 ** 2) return (bytes / 1024).toFixed(1) + " KB";
+    if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + " MB";
+    return (bytes / 1024 ** 3).toFixed(2) + " GB";
+}
 
 export function modelText(item, weight = 1) {
     if (item.kind === "loras") return "<lora:" + label(item.path) + ":" + weight + ">";
-    if (item.kind === "embeddings") return "embedding:" + label(item.path);
+    if (item.kind === "embeddings") return item.embedding || "embedding:" + label(item.path);
     return basename(item.path);
 }
 

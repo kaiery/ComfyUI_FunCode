@@ -1,10 +1,10 @@
 # LoRA 栈与模型图库开发需求
 
-确认日期 2026-12-25 · ComfyUI_FunCode · 第二阶段更新于 2026-12-26
+确认日期 2026-12-25 · ComfyUI_FunCode · 第三阶段更新于 2026-12-26
 
 ## 1. 使用目标与边界
 
-用户从图库连续挑选 LoRA，在单个紧凑节点里查看预览、开关、排序、调整权重，再把生效的模型和文本交给下游。日常操作不需要填写模型路径或 LoRA 语法。图库同时服务将来的 Checkpoint、扩散模型和 Embedding 节点。
+用户从图库连续挑选 LoRA，在单个紧凑节点里查看预览、开关、排序、调整权重，再把生效的模型和文本交给下游。日常操作不需要填写模型路径或 LoRA 语法。Checkpoint、扩散模型和 Embedding 节点共用这套图库。
 
 - 节点为 **LoRA Stack Model Only FunCode**，归入 `FunCode/Loaders`，支持搜索「LoRA 栈」。兼容经典画布和 Nodes 2.0。
 - 首版复用本机 ComfyUI 原生 `LoraLoaderModelOnly` 的单模型行为。只修改 MODEL，不加载或修改 CLIP。模型体系、键匹配、可用的权重格式以原生支持为准。不会自动套用第三方重映射或动态权重曲线。
@@ -93,11 +93,11 @@
 - [x] P2-04 设置模态框，支持权重默认值与步幅、预览延迟和播放偏好、缓存管理、触发词来源偏好、基础模型筛选及筛选记忆。
 - [x] P2-05 设置内导出及导入版本化 JSON 备份，包含共享模型资料与设置、当前用户收藏与预设。导入预览分类统计，默认保留冲突记录，可选整条覆盖。校验版本和路径，检查并发修改，写入失败时回滚。
 
-### 第三阶段 · 后续节点，另行实施
+### 第三阶段 · 通过图库选择模型与嵌入
 
-- [ ] P3-01 Checkpoint Loader FunCode，复用图库并限定完整模型选择。
-- [ ] P3-02 Diffusion Model Loader FunCode，复用图库并限定扩散模型选择。
-- [ ] P3-03 Embedding Selector FunCode，复用图库并输出嵌入语法。
+- [x] P3-01 Checkpoint Loader FunCode，复用图库并限定完整模型选择。
+- [x] P3-02 Diffusion Model Loader FunCode，复用图库并限定扩散模型选择。
+- [x] P3-03 Embedding Selector FunCode，复用图库并输出嵌入语法。
 
 ## 5. 第一阶段验收记录
 
@@ -123,7 +123,7 @@
 
 ## 6. 第二阶段实现与验收
 
-2026-12-26 更新。第二阶段启用原先预留的收藏、编辑和设置入口。节点插口、工作流 JSON 格式和默认加载参数沿用第一阶段。Checkpoint、扩散模型和 Embedding 复用管理界面，专用节点仍列在第三阶段。
+2026-12-26 更新。第二阶段启用原先预留的收藏、编辑和设置入口。节点插口、工作流 JSON 格式和默认加载参数沿用第一阶段。Checkpoint、扩散模型和 Embedding 复用管理界面，专用节点见第三阶段。
 
 ### 数据和交互约定
 
@@ -147,3 +147,35 @@
 - 本机默认 LoRA 目录只读采样共 2,873 个模型。列表扫描约 0.5 秒。首次无索引全量读取约 54 秒，清除内存缓存后使用已建索引再次读取约 0.84 秒。计时为本机 Python 端采样，不含界面和网络耗时，冷盘表现受存储设备影响。样例 `074_ncKR2_b0900` 找到 14 个可选素材。
 - 全项目 Python 测试 108 项通过，1 项已有符号链接测试因 Windows 创建权限不足跳过。JavaScript 单元测试 68 项通过。将升级包应用到第一阶段的隔离副本后，LoRA 接口与浏览器测试 41 项、图库管理测试 21 项均通过。浏览器测试使用合成图片与 MP4，剪贴板使用模拟接口。多用户隔离在存储层测试，未连接真实多用户服务。
 - 从第一阶段升级时，将 `tempFiles/LoRAStack/LoRA_Stack_Phase2.zip` 解压到现有 ComfyUI 的 `custom_nodes` 目录。重启 ComfyUI 后强制刷新浏览器。安装包不含个人数据库、测试模型或本机路径配置。
+
+## 7. 第三阶段实现与验收
+
+2026-12-26 更新。三个单选节点均在 `FunCode/Loaders` 中，使用同一套模型图库、资料和设置。[接线与使用说明](../loaders/Model_Loaders_FunCode.md)包含 API 参数和示例。
+
+|任务|节点类型|参数与执行约定|
+|---|---|---|
+|P3-01|`CheckpointLoaderFunCodeNode`|`ckpt_name` 仅解析 `checkpoints`。调用原生 `CheckpointLoaderSimple`，依次输出 MODEL、CLIP 和 VAE。文件缺少组件时在加载阶段提示|
+|P3-02|`DiffusionModelLoaderFunCodeNode`|`unet_name` 仅解析 `diffusion_models`，含注册的旧版 `unet` 路径。`weight_dtype` 采用本机原生精度选项，初始为 `default`。调用 `UNETLoader` 输出 MODEL|
+|P3-03|`EmbeddingSelectorFunCodeNode`|`embedding_name` 仅解析 `embeddings`。输出 STRING 类型的 `embedding`，由下游文本编码器解析。卡片和面板复制相同的嵌入语法|
+
+### 交互与数据
+
+- 单选节点只在当前用途的页签提供「使用」，确认后关闭图库。其他页签可浏览、复制和管理资料。LoRA 栈保持连续添加和移除，原有 Checkpoint 页仍能同时浏览 CKPT 和 DM。
+- 专用的 Checkpoint 与扩散模型入口分别限定扫描目录，并分开记忆目录、排序和筛选。卡片按类别和相对路径标记「已选中」。点击「定位已选」清除临时筛选、展开目录并滚动到当前模型。
+- 选择框无文本输入和外接插口。新节点与 LoRA 栈共享画布滚轮缩放和中键平移。悬浮预览保留真实路径，避开行尾的复制与更换按钮。
+- 工作流只保存模型相对路径和适用的精度。模型资料与原有 SQLite、JSON 备份共用，改名、改封面、收藏不改变加载路径。排队校验拒绝空值、缺失文件、越界路径和无效精度。执行缓存跟踪原文件修改时间和大小。
+- Embedding 默认保留目录并省略能正确补全的后缀。原生解析会命中同名其他文件时保留后缀，同步显示在卡片和节点中。圆括号自动转义。原生分词器可能截断含空格、`<` 或 `[` 的路径，面板会提示。
+
+### 复验方法
+
+1. 使用可导入 ComfyUI 的 Python 运行 `python -m unittest discover -s tests`。前端使用 `node --test` 执行 `tests` 内除 `*.browser.test.cjs` 之外的 `*.test.cjs`。
+2. 使用 `python tests/model_loader_fixture.py <全新临时目录>` 生成 LoRA、完整 Checkpoint、独立扩散模型、Embedding 和测试节点。嵌入式 Python 需将 `tests` 加到导入路径。
+3. 用该目录作 ComfyUI 的 `--base-directory`，使用 `--cpu`，仅加载 FunCode 和 `FunCode_Lora_Test`。设置 `FUNCODE_TEST_LORA_URL` 和 Playwright，依次执行 `node --test tests/lora_stack.browser.test.cjs`、`node --test tests/lora_gallery.browser.test.cjs`、`node --test tests/model_loaders.browser.test.cjs`。这些测试会在隔离实例中写入临时资料并排队执行。
+4. 导入[完整模型与嵌入示例](../workflows/Checkpoint_Embedding_FunCode.json)和[扩散模型与 LoRA 栈示例](../workflows/Diffusion_Model_Loader_FunCode.json)。自动测试把前者降至 64 × 64、一步采样，验证拼接文本与预览图。再将模型分支改接后者的 MODEL，复用完整模型中的 CLIP 和 VAE，验证独立模型采样。
+
+### 验收记录
+
+- 已在第二阶段的独立副本上解压第三阶段升级包。经典画布使用浅色主题，Nodes 2.0 使用深色主题。LoRA 栈、图库管理、三个单选节点的浏览器与接口测试分别通过 47、27、25 项。包含同名不同类别、深层目录第 150 张卡片定位、Esc、平移缩放、别名跨节点导入、工作流重载、缺失文件更换、原生采样与解码。剪贴板采用模拟接口。
+- 全项目 Python 测试通过 118 项，已有的文件符号链接测试因 Windows 权限跳过 1 项。JavaScript 单元测试通过 70 项。用不同测试向量核对同名 `.safetensors` 和 `.pt`，确认 CLIP 读到了所选文件。
+- 本次只读核对 ComfyUI 默认注册清单，1 个 Checkpoint、232 个独立扩散模型、0 个 Embedding，与图库逐项一致。运行测试使用隔离目录和合成权重，尚未验证用户大型模型的 GPU 出图或各类 FP8 硬件支持。
+- 已安装第二阶段时，将 `tempFiles/LoRAStack/LoRA_Stack_Phase3.zip` 解压到 ComfyUI 的 `custom_nodes` 目录并合并现有插件文件夹。重启 ComfyUI，浏览器按 Ctrl + F5。保留原有数据库，无需迁移旧 LoRA 栈工作流。

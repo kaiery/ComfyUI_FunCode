@@ -1,7 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { parseConfig, toggle, enabled, choose, adjust, moveRow, withPreset } = require("../js/lora_stack/state.js");
-const { baseNameFor, branches, directoryTree, filterModels, keyOf, modelText } = require("../js/model_gallery/catalog.js");
+const { baseNameFor, basename, branches, directoryTree, filterModels, keyOf, modelSize, modelText } =
+    require("../js/model_gallery/catalog.js");
 
 const sample = { kind: "loras", path: "Krea2/1-写实/074_ncKR2_b0900.safetensors", modified: 30 };
 const items = [sample, { kind: "loras", path: "Krea2/Style 10.pt", modified: 20 },
@@ -14,6 +15,20 @@ test("copy syntax keeps relative directories, dots and actual weight", () => {
         assert.equal(modelText({ kind, path: "Group/model.v1.safetensors" }), "model.v1");
     }
     assert.equal(modelText({ kind: "embeddings", path: "pose/basic.pt" }), "embedding:pose/basic");
+});
+
+test("embedding names and clipboard agree with the server on ambiguous extensions and escaped brackets", () => {
+    const item = { kind: "embeddings", path: "pose/a(b).v1.pt", embedding: "embedding:pose/a\\(b\\).v1.pt" };
+    assert.equal(modelText(item), item.embedding);
+    assert.equal(basename(item.path, item.embedding), "a(b).v1.pt");
+    assert.equal(basename(item.path, "embedding:pose/a\\(b\\).v1"), "a(b).v1");
+});
+
+test("model sizes cover small embeddings and large checkpoints without rounding to zero MB", () => {
+    assert.equal(modelSize(280), "280 B");
+    assert.equal(modelSize(3152), "3.1 KB");
+    assert.equal(modelSize(218 * 1024 ** 2), "218.0 MB");
+    assert.equal(modelSize(12.25 * 1024 ** 3), "12.25 GB");
 });
 
 test("nested folder counts, combined checkpoint roots and duplicate names", () => {

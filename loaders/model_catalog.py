@@ -15,6 +15,8 @@ TABS = {
 KINDS = frozenset(kind for group in TABS.values() for kind in group)
 PICTURES = (".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif")
 VIDEOS = (".mp4", ".webm", ".mov", ".mkv")
+# comfy.sd1_clip.load_embed checks the exact name, then these suffixes in order.
+EMBEDDING_SUFFIXES = (".safetensors", ".pt", ".bin")
 
 
 def _windows_sort_key():
@@ -132,20 +134,52 @@ def _walk(root, kind):
             yield path.relative_to(root).as_posix(), info, path.stem.casefold() in videos
 
 
-def list_models(tab):
-    if tab not in TABS:
+def embedding_text(name, known=None):
+    """Use the short prompt form unless ComfyUI would resolve a different suffix."""
+    name = relative_name(name)
+    stem, suffix = os.path.splitext(name)
+    suffix = path_key(suffix)
+
+    def exists(candidate):
+        if known is not None:
+            return path_key(candidate) in known
+        try:
+            resolve_model("embeddings", candidate)
+            return True
+        except FileNotFoundError:
+            return False
+
+    token = name
+    if suffix in EMBEDDING_SUFFIXES:
+        preceding = EMBEDDING_SUFFIXES[:EMBEDDING_SUFFIXES.index(suffix)]
+        exact_match = Path(stem).suffix.lower() in extensions("embeddings") and exists(stem)
+        if not exact_match and not any(exists(stem + ext) for ext in preceding):
+            token = stem
+    return "embedding:" + token.replace("(", r"\(").replace(")", r"\)")
+
+
+def list_models(tab, only_kind=None):
+    if tab not in TABS or (only_kind is not None and only_kind not in TABS[tab]):
         raise ValueError("未知模型类别。")
     items = []
-    for kind in TABS[tab]:
+    sources = (only_kind,) if only_kind is not None else TABS[tab]
+    for kind in sources:
         seen = set()
         for root in folder_paths.get_folder_paths(kind):
             for name, info, video in _walk(Path(root), kind):
+                try:
+                    relative_name(name)
+                except ValueError:
+                    continue
                 key = path_key(name)
                 if key in seen:
                     continue
                 seen.add(key)
                 items.append(dict(kind=kind, path=name, size=info.st_size,
                                   modified=info.st_mtime, video=video))
+        if kind == "embeddings":
+            for item in items:
+                item["embedding"] = embedding_text(item["path"], seen)
     result = {"items": items, "caseInsensitive": os.path.normcase("A") == "a"}
     if _logical_key is not None:
         # Sort once on the system hosting the files. Filtering in the browser

@@ -36,7 +36,7 @@ export class ModelGrid extends VirtualImageGrid {
                 ${button("edit", "edit", "编辑模型与浏览示例")}
                 ${button("copy", "copy", "复制模型信息")}
             </div>
-            <span class="added">${icon("tick")}已添加</span>
+            <span class="added">${icon("tick")}${state.single ? "已选中" : "已添加"}</span>
             <span class="movie">${icon("play")}</span>
             <div class="confirm" hidden>
                 <button class="primary"></button>
@@ -68,24 +68,25 @@ export class ModelGrid extends VirtualImageGrid {
     }
 
     updateCards() {
-        const { added, index, pending } = this.getState();
+        const { added, index, pending, allowed, single } = this.getState();
         for (const [key, card] of this.cards) {
             const model = index.get(key);
             if (!model) continue;
-            const name = model.alias || basename(model.path);
+            const name = model.alias || basename(model.path, model.embedding);
             if (card.title.textContent !== name) card.title.textContent = name;
             card.movie.hidden = !model.video && !model.coverVideo;
             card.star.disabled = !!model.saving;
             card.star.setAttribute("aria-pressed", String(!!model.favorite));
             card.star.title = model.favorite ? "取消收藏" : "收藏";
             card.star.setAttribute("aria-label", card.star.title);
-            const chosen = model.kind === "loras" && added.has(model.path);
+            const chosen = model.kind === allowed && added.has(model.path);
             card.item.classList.toggle("chosen", chosen);
             card.confirm.hidden = key !== pending;
             if (key === pending) {
                 const primary = card.confirm.querySelector(".primary");
-                primary.dataset.action = chosen ? "remove" : "use";
-                primary.textContent = chosen ? "移除" : "使用";
+                const remove = chosen && !single;
+                primary.dataset.action = remove ? "remove" : "use";
+                primary.textContent = remove ? "移除" : "使用";
             }
         }
     }

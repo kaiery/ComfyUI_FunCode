@@ -1,4 +1,4 @@
-import { basename, kinds } from "./catalog.js";
+import { basename, kinds, modelSize } from "./catalog.js";
 import { button, icon, mediaUrl, playPreview, post, request } from "./media.js";
 import { modal } from "./modal.js";
 import { canPlay, galleryEvents, sources } from "./settings.js";
@@ -122,13 +122,11 @@ export function openEditor(model, onClose, onSaved) {
         const { fields, automatic, media } = data;
         const offset = path.lastIndexOf("/") + 1;
         get("#file-path").textContent = path.slice(0, offset);
-        get("#file-name").textContent = basename(path);
+        get("#file-name").textContent = basename(path, data.embedding);
         get(".file").title = path;
-        const size = data.size < 1024 ? data.size + " B" : data.size < 1048576
-            ? (data.size / 1024).toFixed(1) + " KB" : (data.size / 1048576).toFixed(1) + " MB";
-        get("#file-meta").textContent = [kinds[kind], path.split(".").at(-1), size].join(" · ");
+        get("#file-meta").textContent = [kinds[kind], path.split(".").at(-1), modelSize(data.size)].join(" · ");
         for (const key of ["alias", "base", "notes"]) field(key).value = fields[key] || "";
-        field("alias").placeholder = basename(path);
+        field("alias").placeholder = basename(path, data.embedding);
         const folder = path.includes("/") ? path.split("/")[0] : "";
         field("base").placeholder = automatic.base || (folder ? folder + "（目录）" : "未识别");
         field("triggers").value = (fields.triggers || []).join(", ");

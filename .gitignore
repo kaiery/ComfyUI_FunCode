@@ -66,6 +66,9 @@ pip-delete-this-directory.txt
 !/tests/lora_stack.test.cjs
 !/tests/lora_stack.browser.test.cjs
 !/tests/lora_stack_fixture.py
+!/tests/model_loader_fixture.py
+!/tests/test_model_loaders.py
+!/tests/model_loaders.browser.test.cjs
 htmlcov/
 .tox/
 .nox/
