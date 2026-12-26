@@ -1,5 +1,5 @@
 import { VirtualImageGrid } from "../preview_image_grid.js";
-import { basename, kinds } from "./catalog.js";
+import { displayName, kinds } from "./catalog.js";
 import { button, icon, playPreview } from "./media.js";
 import { canPlay, settings } from "./settings.js";
 
@@ -72,7 +72,7 @@ export class ModelGrid extends VirtualImageGrid {
         for (const [key, card] of this.cards) {
             const model = index.get(key);
             if (!model) continue;
-            const name = model.alias || basename(model.path, model.embedding);
+            const name = displayName(model, settings.nameMode);
             if (card.title.textContent !== name) card.title.textContent = name;
             card.movie.hidden = !model.video && !model.coverVideo;
             card.star.disabled = !!model.saving;

@@ -1,7 +1,8 @@
 import { basename, kinds, modelSize } from "./catalog.js";
 import { button, icon, mediaUrl, playPreview, post, request } from "./media.js";
 import { modal } from "./modal.js";
-import { canPlay, galleryEvents, sources } from "./settings.js";
+import { canPlay, galleryEvents, originLabel } from "./settings.js";
+import { showExample, showProfile } from "./profile.js";
 
 export function openEditor(model, onClose, onSaved) {
     const { kind, path } = model;
@@ -22,16 +23,27 @@ export function openEditor(model, onClose, onSaved) {
                     <button id="play" hidden>${icon("play")}播放视频</button>
                 </div>
             </div>
-            <div class="fields">
+            <div class="inspector">
                 <div class="file"><span id="file-path"></span><b id="file-name"></b><small id="file-meta"></small></div>
+                <nav class="sections">
+                    <button data-panel="profile">模型资料</button>
+                    <button data-panel="examples">示例提示词</button>
+                    <button data-panel="edit">编辑</button>
+                </nav>
+                <div id="profile" class="readout" hidden></div>
+                <div id="examples" class="readout" hidden></div>
+                <div id="edit" class="fields">
                 <label>显示名称<input name="alias" maxlength="150"></label>
                 <label>基础模型<input name="base" maxlength="100"></label>
                 <div class="trigger" ${lora ? "" : "hidden"}>
                     <label>自定义触发词<textarea name="triggers" rows="3" maxlength="4096"
                         placeholder="多个词用逗号或换行分隔，留空自动读取"></textarea></label>
                     <p id="detected"></p>
+                    <label>个人推荐权重<input type="number" min="-100" max="100" step="any" name="weight"
+                         placeholder="留空使用平台推荐或默认权重"></label>
                 </div>
                 <label>备注<textarea name="notes" rows="3" maxlength="4096" placeholder="适用场景、建议权重等"></textarea></label>
+                </div>
             </div>
         </div>`, `
         <span class="spacer">资料在此实例共享，保留原文件</span>
@@ -42,6 +54,16 @@ export function openEditor(model, onClose, onSaved) {
     const screen = get(".screen"), unavailable = get(".unavailable");
     let data, index, cover, stop, version, ready;
     const field = key => get(`[name="${key}"]`);
+
+    const tabs = ui.dialog.querySelectorAll("[data-panel]");
+    function switchPanel(id) {
+        for (const tab of tabs) {
+            const active = tab.dataset.panel === id;
+            tab.setAttribute("aria-pressed", String(active));
+            get("#" + tab.dataset.panel).hidden = !active;
+        }
+    }
+    for (const tab of tabs) tab.onclick = () => switchPanel(tab.dataset.panel);
 
     function clear() {
         stop?.();
@@ -62,6 +84,7 @@ export function openEditor(model, onClose, onSaved) {
         const count = data.media.length;
         index = count ? (n + count) % count : 0;
         const current = data.media[index];
+        showExample(ui, data, current);
         ready = false;
         next.hidden = previous.hidden = count < 2;
         get("#position").textContent = count ? `${index + 1} / ${count}` : "";
@@ -131,7 +154,15 @@ export function openEditor(model, onClose, onSaved) {
         field("base").placeholder = automatic.base || (folder ? folder + "（目录）" : "未识别");
         field("triggers").value = (fields.triggers || []).join(", ");
         get("#detected").textContent = automatic.source
-            ? sources[automatic.source] + " · " + automatic.triggers.join(", ") : "未检测到触发词";
+            ? originLabel(automatic.source) + " · " + (automatic.triggers.join(", ") || "无需触发词") : "未检测到触发词";
+        field("weight").value = fields.weight ?? "";
+        showProfile(ui, data, value => {
+            switchPanel("edit");
+            field("weight").value = value;
+            field("weight").focus();
+            ui.status("已填入个人推荐权重，点击保存修改后生效。");
+        });
+        switchPanel(data.profile.v2 ? "profile" : "edit");
         cover = fields.cover || "";
         const position = media.findIndex(item => item.id === cover);
         show(Math.max(0, position));
@@ -140,7 +171,13 @@ export function openEditor(model, onClose, onSaved) {
         }
     });
     get("#save").onclick = () => ui.save(async () => {
+        if (!field("weight").validity.valid) {
+            switchPanel("edit");
+            field("weight").reportValidity();
+            throw new Error("推荐权重应在 -100 至 100 之间");
+        }
         const values = Object.fromEntries(["alias", "base", "notes", "triggers"].map(key => [key, field(key).value]));
+        values.weight = field("weight").value === "" ? null : field("weight").valueAsNumber;
         const result = await post("edit", { ...values, kind, path, cover, revision: data.revision }, signal);
         if (signal.aborted) return;
         ui.close();

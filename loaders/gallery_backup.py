@@ -48,7 +48,7 @@ def _model_path(path):
 
 
 def _fields(key, fields):
-    if not isinstance(fields, dict) or not any(fields.values()):
+    if not isinstance(fields, dict) or not (any(fields.values()) or "weight" in fields):
         raise ValueError("模型资料为空或格式错误。")
     values = {k: store.text(fields.get(k, ""), size) for k, size in
               (("alias", 150), ("base", 100), ("notes", 4096), ("cover", 32))}
@@ -62,6 +62,8 @@ def _fields(key, fields):
         if not re.fullmatch("[0-9a-f]{32}", values["cover"]) or type(fields.get("coverVideo")) is not bool:
             raise ValueError("备份中的封面信息无效。")
         values["coverVideo"] = fields["coverVideo"]
+    if "weight" in fields and key.startswith("loras/"):
+        values["weight"] = store._number(fields["weight"], -100, 100)
     if values != fields:
         raise ValueError("备份中的模型字段无效。")
     return values

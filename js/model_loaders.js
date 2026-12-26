@@ -1,10 +1,10 @@
 import { app } from "../../scripts/app.js";
 import { FloatingPreview } from "./lora_stack/preview.js";
-import { basename, kinds, modelText } from "./model_gallery/catalog.js";
+import { displayName, kinds, modelText } from "./model_gallery/catalog.js";
 import { openModelGallery } from "./model_gallery/gallery.js";
 import { button, copyText, icon, request } from "./model_gallery/media.js";
 import { addGalleryWidget, bindPanelNavigation } from "./model_gallery/panel.js";
-import { galleryEvents, loadSettings } from "./model_gallery/settings.js";
+import { galleryEvents, loadSettings, settings } from "./model_gallery/settings.js";
 
 const pickers = {
     ckpt_name: { kind: "checkpoints", label: "Checkpoint" },
@@ -59,7 +59,7 @@ class ModelPicker {
             if (kind === detail.kind && this.path.toLowerCase() === detail.path.toLowerCase()) this.refresh();
         }, { signal });
         galleryEvents.addEventListener("refresh", () => this.refresh(), { signal });
-        galleryEvents.addEventListener("settings", () => this.preview.hide(), { signal });
+        galleryEvents.addEventListener("settings", () => this.refresh(), { signal });
         loadSettings();
         this.render();
     }
@@ -94,7 +94,7 @@ class ModelPicker {
     }
 
     render(error) {
-        const name = this.info?.alias || basename(this.path, this.info?.embedding);
+        const name = displayName({ ...this.info, path: this.path }, settings.nameMode);
         this.selection.hidden = this.copy.hidden = !this.path;
         // An embedding can need its extension to disambiguate another file.
         this.copy.disabled = this.kind === "embeddings" && !this.info;

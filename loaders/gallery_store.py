@@ -14,6 +14,7 @@ from .model_catalog import extensions, linked, path_key, relative_name
 DEFAULTS = {
     "weight": 1, "step": 0.5, "shiftStep": 0.1, "ctrlStep": 0.01, "wheelStep": 0.05,
     "delay": 300, "playback": "hover", "triggerSource": "auto", "rememberBase": False,
+    "nameMode": "file", "useRecommendation": False,
 }
 
 
@@ -96,7 +97,7 @@ def save_model(kind, name, fields, revision):
             # External stacks are not available to IS_CHANGED, so bump one
             # lightweight generation only on actual trigger edits.
             _put(db, "", "triggers", "", {})
-        return _put(db, "", "model", key, fields if any(fields.values()) else None)
+        return _put(db, "", "model", key, fields if any(fields.values()) or "weight" in fields else None)
 
 
 def set_favorite(user, kind, name, value):
@@ -119,7 +120,7 @@ def decorate(items, user):
             item["favorite"] = True
         if key in models:
             fields = json.loads(models[key])
-            for attr in ("alias", "cover", "coverVideo", "base"):
+            for attr in ("alias", "cover", "coverVideo", "base", "triggers"):
                 if fields.get(attr):
                     item[attr] = fields[attr]
 
@@ -184,15 +185,20 @@ def _number(value, low, high):
 
 
 def validate_settings(values):
+    if isinstance(values, dict):
+        for key in ("nameMode", "useRecommendation"):
+            values.setdefault(key, DEFAULTS[key])  # older settings backups
     if not isinstance(values, dict) or values.keys() != DEFAULTS.keys():
         raise ValueError("设置项不完整。")
     _number(values["weight"], -100, 100)
     for key in ("step", "shiftStep", "ctrlStep", "wheelStep"):
         _number(values[key], 0.0001, 100)
     if (type(values["delay"]) is not int or not 0 <= values["delay"] <= 3000
+            or type(values["useRecommendation"]) is not bool
+            or values["nameMode"] not in ("file", "title", "version")
             or type(values["rememberBase"]) is not bool
             or values["playback"] not in ("hover", "cards", "rows", "off")
-            or values["triggerSource"] not in ("auto", "metadata", "header", "examples", "text")):
+            or values["triggerSource"] not in ("auto", "v2", "metadata", "header", "examples", "text")):
         raise ValueError("请检查预览或触发词设置。")
 
 

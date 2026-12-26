@@ -1,6 +1,6 @@
 import { mediaUrl, playPreview } from "../model_gallery/media.js";
 import { label, modelSize } from "../model_gallery/catalog.js";
-import { canPlay, settings } from "../model_gallery/settings.js";
+import { canPlay, originLabel, settings } from "../model_gallery/settings.js";
 
 export class FloatingPreview {
     schedule(row, item, info, version) {
@@ -28,7 +28,14 @@ export class FloatingPreview {
             get(".meta span").textContent = (info.base ? " · " : "") + modelSize(info.size);
             const words = get(".words");
             words.hidden = item.kind !== "loras";
-            words.textContent = info.triggers.join(", ") || "暂无触发词";
+            words.textContent = info.triggers.join(", ") || (info.triggerStatus === "empty" ? "无需触发词" : "暂无触发词");
+            const note = [item.kind === "loras" && info.triggerOrigin && originLabel(info.triggerOrigin),
+                ...(info.warnings || [])].filter(Boolean).join(" · ");
+            if (note) {
+                const source = document.createElement("small");
+                source.textContent = note;
+                get(".details").append(source);
+            }
             words.classList.toggle("no-words", !info.triggers.length);
             const rect = row.getBoundingClientRect();
             const position = () => {

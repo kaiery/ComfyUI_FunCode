@@ -41,7 +41,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
             <aside><h3>目录</h3><div id="tree"></div></aside>
             <main>
                 <div class="filters">
-                    <label class="search">${icon("search")}<input type="search" placeholder="搜索模型名称或路径" aria-label="搜索模型名称或路径"></label>
+                    <label class="search">${icon("search")}<input type="search" placeholder="搜索路径、名称、版本或触发词" aria-label="搜索模型名称或路径"></label>
                     <select id="scope" aria-label="搜索范围">
                         <option value="current">当前目录</option><option value="all">全部目录</option>
                     </select>
@@ -88,6 +88,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         added: new Map(added.map(path => [path, path])), index: new Map(), busy: true,
     };
     let tab, directory, expanded, items, treeRoot, controller, selectedKey, closed = false;
+    const lifetime = new AbortController();
     let toastTimer, searchTimer;
     function notice(message) {
         clearTimeout(toastTimer);
@@ -147,6 +148,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
             grid.stopHover();
             state.modal = openEditor(item, modalClosed, (fields, automatic) => {
                 Object.assign(item, { alias: fields.alias, base: fields.base, detectedBase: automatic.base,
+                    triggers: fields.triggers?.length ? fields.triggers : null, detectedTriggers: automatic.triggers,
                     cover: fields.cover, coverVideo: fields.coverVideo });
                 apply(grid.captureAnchor());
                 notice("已保存模型资料");
@@ -159,7 +161,19 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
             return close();
         }
         if (action === "use" && !state.added.has(item.path)) {
-            if (!onUse(item.path)) return notice("已在列表中");
+            let weight = settings.weight;
+            if (settings.useRecommendation && !replacing) {
+                const current = controller;
+                try {
+                    const info = await request("info", { kind: item.kind, path: item.path }, current.signal);
+                    if (closed || current !== controller || key !== state.pending || state.added.has(item.path)) return;
+                    weight = info.suggestedWeight ?? weight;
+                } catch (error) {
+                    if (!current.signal.aborted) notice(error.message);
+                    return;
+                }
+            }
+            if (!onUse(item.path, weight)) return notice("已在列表中");
             state.added.set(item.path, item.path);
             if (replacing) return close();
             notice("已添加 · 可继续选择");
@@ -245,18 +259,52 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         focusTarget?.focus({ preventScroll: true });
     }
 
-    function apply(restore) {
+    // File names are available immediately. Enrich only the requested scope,
+    // in batches, without sending descriptions or prompts to the grid.
+    let indexing;
+    async function enrich(global, filters, before) {
+        indexing?.abort();
+        const triggers = !!search.value.trim();
+        if (!triggers && settings.nameMode === "file") return;
+        const current = indexing = new AbortController();
+        const pending = items.filter(item => (global || keyOf(item).startsWith(directory))
+            && !(triggers ? item.searched : item.named));
+        if (!pending.length) return;
+        try {
+            for (let i = 0; i < pending.length; i += 80) {
+                const batch = pending.slice(i, i + 80);
+                const models = batch.map(({ kind, path }) => ({ kind, path }));
+                const response = await post("index", { models, triggers }, current.signal);
+                if (current.signal.aborted) return;
+                batch.forEach((item, j) => Object.assign(item, response.items[j],
+                    { named: true, searched: triggers || item.searched }));
+                grid.updateCards();
+            }
+            if (triggers && !state.pending && !state.modal) {
+                const after = filterModels(items, filters);
+                if (after.length !== before.length || after.some((item, i) => before[i] !== item)) {
+                    base.filter(after, grid.captureAnchor());
+                }
+            }
+        } catch (error) {
+            if (!current.signal.aborted) notice("资料索引未完成 · " + error.message);
+        }
+    }
+    function apply(restore, keepSelection = false) {
         if (state.busy || closed) return;
         // A just-finished tab load may have already applied the typed search.
         clearTimeout(searchTimer);
-        state.pending = null;
+        if (!keepSelection) state.pending = null;
         grid.stopHover();
         const global = scope.value === "all" && !!search.value.trim();
-        const results = filterModels(items, {
+        const filters = {
             directory, query: search.value, global, order: order.value,
             favorites: state.favorites,
             onlyAdded: tab === allowed && onlyAdded.checked, added: state.added, windowsOrder: state.windowsOrder,
-        });
+        };
+        const results = filterModels(items, filters);
+        if (state.pending && !results.includes(state.index.get(state.pending))) state.pending = null;
+        enrich(global, filters, results);
         get("#location").textContent = global || directory === treeRoot.path ? "全部 " + tabs[tab]
             : directory.slice(0, -1).split("/").join("  /  ");
         base.filter(results, restore);
@@ -287,6 +335,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         base.close();
         base.stop();
         get(".base-filter").hidden = true;
+        indexing?.abort();
         controller?.abort();
         const current = controller = new AbortController();
         const prefs = preferences(preferenceKey(next));
@@ -353,9 +402,11 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
     function close() {
         if (closed) return;
         closed = true;
+        lifetime.abort();
         save();
         base.close();
         base.stop();
+        indexing?.abort();
         controller?.abort();
         state.modal?.();
         clearTimeout(searchTimer);
@@ -395,9 +446,17 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
     for (const button of root.querySelectorAll("[data-tab]")) {
         button.onclick = () => { if (button.dataset.tab !== tab) load(button.dataset.tab); };
     }
+    galleryEvents.addEventListener("settings", () => {
+        for (const item of items || []) item.searched = false;
+        apply(grid.captureAnchor());
+    }, { signal: lifetime.signal });
     search.oninput = () => {
+        indexing?.abort();
+        state.pending = null;
+        grid.updateCards();
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => apply(), 100);
+        // A card may already be clicked while the final keystroke is debouncing.
+        searchTimer = setTimeout(() => apply(undefined, true), 100);
     };
     for (const control of [onlyAdded, order, scope]) control.onchange = () => apply();
     dialog.oncancel = event => {

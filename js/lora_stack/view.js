@@ -1,6 +1,6 @@
 import { bindPanelNavigation } from "../model_gallery/panel.js";
 import { button, copyText, icon, request } from "../model_gallery/media.js";
-import { baseNameFor, label, modelText } from "../model_gallery/catalog.js";
+import { baseNameFor, displayName, label, modelText } from "../model_gallery/catalog.js";
 import { galleryEvents, loadSettings, settings } from "../model_gallery/settings.js";
 import { openModelGallery } from "../model_gallery/gallery.js";
 import { adjust, choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
@@ -123,8 +123,8 @@ export class StackPanel {
             onClose: () => { this.closeGallery = null; },
             replacing,
             onRemove: path => this.remove(path),
-            onUse: path => {
-                if (!choose(this.state, path, replacing, settings.weight)) return false;
+            onUse: (path, weight = settings.weight) => {
+                if (!choose(this.state, path, replacing, weight)) return false;
                 this.commit();
                 if (!replacing) this.content.scrollTop = this.content.scrollHeight;
                 return true;
@@ -151,7 +151,7 @@ export class StackPanel {
         try {
             const info = await request("info", item, abort.signal);
             if (abort.signal.aborted) return;
-            showName(entry, info.alias);
+            showName(entry, displayName({ ...info, path }, settings.nameMode));
             const base = baseNameFor({ path, base: info.base });
             entry.info = { ...info, base };
             if (base) {

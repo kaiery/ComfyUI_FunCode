@@ -6,6 +6,7 @@ import { backupControls, bindBackup, importPreview } from "./backup.js";
 export const settings = {
     weight: 1, step: 0.5, shiftStep: 0.1, ctrlStep: 0.01, wheelStep: 0.05,
     delay: 300, playback: "hover", triggerSource: "auto", rememberBase: false,
+    nameMode: "file", useRecommendation: false,
 };
 export const galleryEvents = new EventTarget();
 export const canPlay = target => settings.playback === "hover" || settings.playback === target;
@@ -30,9 +31,13 @@ export function loadSettings(refresh = false) {
 }
 
 export const sources = {
-    auto: "自动", metadata: "同名 .metadata.json", header: "Safetensors 文件头",
+    auto: "自动（优先 V2）", v2: "模型资料 V2", metadata: "旧版元数据（仅无 V2 时）", header: "Safetensors 文件头",
     examples: "素材目录 TXT", text: "同名 .trigger.txt",
 };
+
+export const originLabel = key => ({
+    manual: "自定义", modelV2: "model.json", exampleV2: "example.json",
+})[key] || sources[key] || "未检测到触发词";
 
 export function openSettings(onClose, onRefresh) {
     const controls = [
@@ -47,10 +52,15 @@ export function openSettings(onClose, onRefresh) {
                     `<label>${label}<input type="number" name="${key}" required
                        min="${key === "weight" ? -100 : 0.0001}" max="100" step="any"></label>`).join("")}
                 </div>
-                <p>默认权重用于新增、双击重置和图库复制。已添加的行保持原值。</p>
+                <label class="check"><input name="useRecommendation" type="checkbox">新增 LoRA 时优先使用推荐权重</label>
+                <p>依次采用个人推荐、平台明确值、默认权重。已添加的行保持原值。</p>
             </section>
             <section>
                 <h3>预览与筛选</h3>
+                <label>卡片与节点名称（自定义名称优先）<select name="nameMode">
+                    <option value="file">文件名</option><option value="title">正式名称</option>
+                    <option value="version">正式名称与版本</option>
+                </select></label>
                 <div class="pair">
                     <label>悬停延迟（毫秒）<input type="number" name="delay" min="0" max="3000" step="1" required></label>
                     <label>悬停播放视频<select name="playback">
@@ -64,7 +74,7 @@ export function openSettings(onClose, onRefresh) {
                 <label>优先读取触发词<select name="triggerSource">
                     ${Object.entries(sources).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}
                 </select></label>
-                <p>手动触发词始终优先。所选来源为空时，继续按自动顺序查找。</p>
+                <p>手动触发词始终优先。V2 明确无需触发词时停止自动查找。</p>
             </section>
             <section class="cache">
                 <div><h3>预览与索引缓存</h3><p></p></div>

@@ -4,12 +4,14 @@ from functools import lru_cache
 import json
 import re
 
-from .model_catalog import samples, stamp
+from .model_catalog import path_key, samples, stamp
+from .model_materials import materials, versions
 
 MAX_TEXT = 512 * 1024
 MAX_HEADER = 8 * 1024 * 1024
 EMPTY_VALUES = frozenset({"", "无", "暂无", "none", "null", "n/a"})
-EMPTY_WORDS = EMPTY_VALUES | {"无触发词", "暂无触发词", "未记录触发词"}
+EMPTY_WORDS = EMPTY_VALUES | {"无触发词", "暂无触发词", "未记录触发词", "none required", "none / 无需触发词",
+                               "无需触发词", "no trigger word required", "no trigger words required"}
 EMPTY_BASES = EMPTY_VALUES | {"unknown", "未知"}
 LABEL = re.compile(r"^(?:(?:trigger[_ ]?(?:words?|phrase)|activation[_ ]?words?|触发词|激活词)\s*[:：=]\s*)+", re.I)
 
@@ -62,12 +64,9 @@ def _header(model, version):
         return {}
 
 
-def sources(model):
-    return (model.with_suffix(".metadata.json"), *samples(model, (".txt",)), model.with_suffix(".trigger.txt"))
-
-
-def fingerprint(model):
-    return tuple((p.name, stamp(p)) for p in (model, *sources(model)))
+def fingerprint(model, preferred="auto", manual=None):
+    # Only changes to weights or effective triggers invalidate a loaded stack.
+    return stamp(model), tuple(manual or read_metadata(model, preferred)[0])
 
 
 def _sidecar(sidecar):
@@ -86,14 +85,16 @@ def _base(data, header):
 
 
 @lru_cache(maxsize=8192)
-def _cached_base(model, version, side_version):
+def _cached_base(model, version, side_version, group):
+    if any(group):
+        return materials(model).get("baseModel") or _base({}, _header(model, version))
     # A filter pass should not parse tensor indexes if the sidecar already has the answer.
     base = _base(_sidecar(model.with_suffix(".metadata.json")), {}) if side_version else ""
     return base or _base({}, _header(model, version))
 
 
 def base_model(model):
-    return _cached_base(model, stamp(model), stamp(model.with_suffix(".metadata.json")))
+    return _cached_base(model, stamp(model), stamp(model.with_suffix(".metadata.json")), versions(model))
 
 
 def _fields(record, *keys):
@@ -104,31 +105,56 @@ def _fields(record, *keys):
     return []
 
 
-def _examples(model):
-    # An example.txt often contains entire workflow prompts. Only labeled lines count.
+def _examples(model, info):
     from itertools import islice
+    fallback = []
     for path in islice(samples(model, (".txt",)), 16):
-        words = unique_words(line for line in _read_text(path).splitlines() if LABEL.match(line.strip()))
-        if words:
-            return words
-    return []
+        text = _read_text(path).strip()
+        if not text:
+            continue
+        if path.name.lower() == "example.txt":
+            line = text.splitlines()[0].strip()
+            if LABEL.match(line):
+                fallback = _words(line)
+            elif line.startswith("{") and text.splitlines()[-1].startswith("triggerWord:"):
+                # Pre-V2 exports sometimes appended an explicit field after a JSON object.
+                fallback = _words(text.splitlines()[-1])
+            continue
+        tail = text.rsplit("-----其他参数------", 1)[-1].strip().splitlines()
+        fields = dict(re.findall(r"^(modelFile|modelId|modelVersionId):[ \t]*([^\n]*)", "\n".join(tail), re.M))
+        if fields.get("modelFile") and path_key(fields["modelFile"].strip()) != path_key(model.name):
+            continue
+        if any(fields.get(k) and info.get(k) and fields[k].strip() != info[k]
+               for k in ("modelId", "modelVersionId")):
+            return []
+        if tail and re.match(r"^triggerWord\s*[:：]", tail[-1], re.I):
+            words = _words(tail[-1])
+            if words:
+                return words
+    return fallback
 
 
-def automatic_metadata(model, preferred="auto"):
-    data = _sidecar(model.with_suffix(".metadata.json"))
-    header = _header(model, stamp(model))
-    base = _base(data, header)
+def automatic_metadata(model, preferred="auto", info=None):
+    info = materials(model) if info is None else info
+    # Preserve pre-V2 workflows only when there is no Helper group at all.
+    data = {} if info["v2"] else _sidecar(model.with_suffix(".metadata.json"))
+    header = _header(model, stamp(model)) if not info.get("baseModel") else {}
+    base = info.get("baseModel") or _base(data, header)
+    if info.get("triggerStatus") == "empty":
+        return [], base, info["triggerOrigin"]
     readers = {
+        "v2": lambda: _words(info.get("triggerWords")),
         "metadata": lambda: _fields(_object(data.get("civitai")), "trainedWords") or
             _fields(data, "trainedWords", "trigger_words", "triggerWords", "trigger_word", "triggerWord"),
-        "header": lambda: _fields(header, "modelspec.trigger_phrase", "trigger_words", "trigger_word", "triggerWords"),
-        "examples": lambda: _examples(model),
+        "header": lambda: _fields(header or _header(model, stamp(model)), "modelspec.trigger_phrase",
+                                  "trigger_words", "trigger_word", "triggerWords"),
+        "examples": lambda: _examples(model, info) if not info["v2"] or info.get("generationId") else [],
         "text": lambda: _words(_read_text(model.with_suffix(".trigger.txt"))),
     }
     for source in sorted(readers, key=lambda name: name != preferred):
         words = readers[source]()
         if words:
-            return words, base, source
+            return words, base, info["triggerOrigin"] if source == "v2" else source
     return [], base, ""
 
 

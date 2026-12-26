@@ -198,3 +198,45 @@ dialog.presets { width: min(810px, 96vw); }
     .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pair { grid-template-columns: minmax(0, 1fr); }
 }
+
+.inspector { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.inspector .file, .sections { flex: none; }
+.sections { display: flex; border-bottom: 1px solid var(--fc-line); }
+.sections button {
+    flex: 1; background: transparent; border: 0; border-bottom: 2px solid transparent;
+    border-radius: 0; color: var(--fc-secondary); padding: 0 5px;
+}
+.sections [aria-pressed=true] { color: var(--fc-accent); border-color: currentColor; font-weight: 650; }
+.fields, .readout { flex: 1; }
+.trigger > label + p { margin-bottom: 10px; }
+.readout {
+    overflow: auto; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--fc-scroll) transparent;
+    overscroll-behavior: contain; padding: 0 9px 12px 0; user-select: text;
+}
+.readout h3 { margin: 16px 0 6px; }
+.readout p { font-size: 13px; line-height: 1.65; color: var(--fc-text); }
+.readout .warning { color: var(--fc-warn); }
+.readout a { color: var(--fc-accent); text-underline-offset: 3px; }
+.profile-meta, .suggestion { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; }
+.profile-meta { color: var(--fc-secondary); font-size: 12px; }
+.readout button { height: 25px; font-size: 12px; padding: 0 9px; }
+.readout pre, .readout code, .readout blockquote {
+    white-space: pre-wrap; background: var(--fc-hover); border-radius: 5px; padding: 2px 4px;
+}
+.readout article { margin-top: 16px; border-top: 1px solid var(--fc-line); }
+.readout table { border-collapse: collapse; }
+.readout td { border: 1px solid var(--fc-line); padding: 4px; }
+.readout pre, .readout blockquote { margin: 6px 0 14px; padding: 10px; font: inherit; line-height: 1.65; }
+.readout blockquote {
+    border-inline-start: 3px solid var(--fc-accent);
+    background: var(--fc-selected);
+    padding: 10px 13px;
+}
+.readout blockquote p { margin: 0; }
+.readout blockquote p + p { margin-top: 10px; }
+.readout blockquote code { background: transparent; padding: 0; font: inherit; }
+.copy-block { margin: 12px 0; }
+@media(min-width: 721px) {
+    dialog.editor { width: min(1080px, 96vw); }
+    .editor-grid { height: clamp(350px, 72dvh, 710px); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

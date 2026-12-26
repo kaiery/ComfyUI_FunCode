@@ -1,5 +1,7 @@
 """Ordered static LoRA stacks using ComfyUI's native MODEL-only loader."""
 
+from collections import OrderedDict
+from threading import Lock
 import json
 import math
 from pathlib import Path
@@ -7,6 +9,21 @@ from pathlib import Path
 from .gallery_store import trigger_config
 from .lora_metadata import fingerprint, read_metadata, unique_words
 from .model_catalog import extensions, path_key, relative_name, resolve_model
+
+
+# IS_CHANGED cannot inspect connected outputs. Watch only external files actually
+# encountered by this process, not the entire model library.
+_external_files = OrderedDict()
+_files_lock = Lock()
+
+
+def _watch_external(unique_id, external):
+    names = tuple(entry["path"] for entry in external if not entry["reason"])
+    with _files_lock:
+        _external_files[unique_id] = names
+        _external_files.move_to_end(unique_id)
+        while len(_external_files) > 256:
+            _external_files.popitem(last=False)
 
 
 def _weight(value):
@@ -119,6 +136,7 @@ class LoraStackModelOnlyFunCodeNode:
     def INPUT_TYPES(cls):
         return {
             "required": {"model": ("MODEL", {"forceInput": True, "tooltip": "基础扩散模型。"})},
+            "hidden": {"unique_id": "UNIQUE_ID"},
             "optional": {
                 "lora_stack": ("LORA_STACK", {"forceInput": True, "tooltip": "外接静态 LoRA 栈，忽略 CLIP 权重。"}),
                 "stack_config": ("FUNCODE_LORA_LIST", {"socketless": True, "default": "{}"}),
@@ -142,14 +160,25 @@ class LoraStackModelOnlyFunCodeNode:
         external = "lora_stack" in kwargs
         if not active and not external:
             return ()
-        generation, preferred, manual = trigger_config(name for name, _, _ in active)
-        return (generation if external else "", preferred,
-                tuple((fingerprint(path), tuple(manual.get(name) or ())) for name, _, path in active))
+        watched = {name: path for name, _, path in active}
+        if external:
+            with _files_lock:
+                paths = _external_files.get(kwargs.get("unique_id"), ())
+            for name in paths:
+                try:
+                    watched.setdefault(name, resolve_model("loras", name))
+                except (OSError, ValueError):
+                    continue  # Disappeared or remounted since the last execution.
+        generation, preferred, manual = trigger_config(watched)
+        return (generation if external else "", preferred, tuple(
+            (name, fingerprint(path, preferred, manual.get(name))) for name, path in watched.items()))
 
-    def apply_stack(self, model, lora_stack=None, stack_config="{}"):
+    def apply_stack(self, model, lora_stack=None, stack_config="{}", unique_id=None):
         from nodes import LoraLoaderModelOnly
 
         active, external = plan(stack_config, lora_stack)
+        if lora_stack is not None:
+            _watch_external(unique_id, external)
         triggers, tags, unmatched = [], [], []
         if active:
             _, preferred, manual = trigger_config(name for name, _, _ in active)

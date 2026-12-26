@@ -62,6 +62,7 @@ pip-delete-this-directory.txt
 !/tests/text_compare.browser.test.cjs
 !/tests/test_lora_stack.py
 !/tests/test_lora_gallery.py
+!/tests/test_model_materials.py
 !/tests/lora_gallery.browser.test.cjs
 !/tests/lora_stack.test.cjs
 !/tests/lora_stack.browser.test.cjs
@@ -248,5 +249,7 @@ __marimo__/
 .streamlit/secrets.toml
 /docs/*
 !/docs/LoRA栈与模型图库开发需求.md
+!/docs/Liblib_Helper_模型资料V2起手式.md
+!/docs/Liblib_Helper_模型资料V2详细需求说明.md
 
 tempFiles/

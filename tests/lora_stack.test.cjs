@@ -1,12 +1,28 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { parseConfig, toggle, enabled, choose, adjust, moveRow, withPreset } = require("../js/lora_stack/state.js");
-const { baseNameFor, basename, branches, directoryTree, filterModels, keyOf, modelSize, modelText } =
+const { baseNameFor, basename, branches, directoryTree, displayName, filterModels, keyOf, modelSize, modelText } =
     require("../js/model_gallery/catalog.js");
 
 const sample = { kind: "loras", path: "Krea2/1-写实/074_ncKR2_b0900.safetensors", modified: 30 };
 const items = [sample, { kind: "loras", path: "Krea2/Style 10.pt", modified: 20 },
     { kind: "loras", path: "Krea2/Style 2.pt", modified: 10 }, { ...sample, path: "Other/074_ncKR2_b0900.pt" }];
+
+test("V2 names and triggers are searchable without changing model identities", () => {
+    const item = { ...sample, modelName: "Foreshortening", modelVersionName: "Initial",
+        detectedTriggers: ["blue sky"] };
+    assert.equal(displayName(item, "file"), "074_ncKR2_b0900");
+    assert.equal(displayName(item, "title"), item.modelName);
+    assert.equal(displayName(item, "version"), "Foreshortening · Initial");
+    item.alias = "透视";
+    assert.equal(displayName(item, "version"), "透视");
+    const find = query => filterModels([item], { query, directory: "loras/Krea2/" });
+    assert.deepEqual(find("074 透视 foreshortening initial BLUE sky"), [item]);
+    item.triggers = ["custom"];
+    assert.deepEqual(find("blue sky"), []);
+    assert.deepEqual(find("custom"), [item]);
+    assert.equal(modelText(item), modelText(sample));
+});
 
 test("copy syntax keeps relative directories, dots and actual weight", () => {
     assert.equal(modelText(sample), "<lora:Krea2/1-写实/074_ncKR2_b0900:1>");

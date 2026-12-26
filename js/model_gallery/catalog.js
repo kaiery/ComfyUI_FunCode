@@ -5,6 +5,15 @@ export const label = (path, embedding) => embedding?.replaceAll("\\", "") === "e
 export const basename = (path, embedding) => label(path, embedding).split("/").at(-1);
 export const keyOf = item => item.kind + "/" + item.path;
 
+export function displayName(item, mode) {
+    if (item.alias) return item.alias;
+    if (mode !== "file" && item.modelName) {
+        return mode === "version" && item.modelVersionName
+            ? item.modelName + " · " + item.modelVersionName : item.modelName;
+    }
+    return basename(item.path, item.embedding);
+}
+
 export function modelSize(bytes) {
     if (bytes < 1024) return bytes + " B";
     if (bytes < 1024 ** 2) return (bytes / 1024).toFixed(1) + " KB";
@@ -61,7 +70,8 @@ export function filterModels(items, { directory, query, global, order, onlyAdded
         if (onlyAdded && !added.has(item.path)) return false;
         if (favorites && !item.favorite) return false;
         if (base != null && baseNameFor(item).toLowerCase() !== base.toLowerCase()) return false;
-        const path = (item.path + " " + (item.alias || "")).toLowerCase();
+        const path = [item.path, item.alias, item.modelName, item.modelVersionName,
+            ...(item.triggers || item.detectedTriggers || [])].join(" ").toLowerCase();
         return words.every(word => path.includes(word));
     });
     if (!windowsOrder) {

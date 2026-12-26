@@ -9,9 +9,11 @@ from aiohttp import web
 from . import gallery_backup, gallery_store as store
 from .lora_metadata import _cached_base, _header, automatic_metadata, base_model, unique_words
 from .model_catalog import VIDEOS, _media_names, companions, embedding_text, list_models, path_key, resolve_model, stamp
-from .model_preview import _still, artwork, selected_artwork, thumbnail
+from .model_materials import _identical, directory, gallery_media, materials, read, summary, versions
+from .model_preview import _still, selected_artwork, thumbnail
 
-CACHES = {"thumbnail": _still, "header": _header, "base": _cached_base, "media": _media_names}
+CACHES = {"thumbnail": _still, "header": _header, "base": _cached_base, "media": _media_names,
+          "materials": summary, "duplicates": _identical}
 
 
 def _cache_info():
@@ -22,14 +24,21 @@ def _cache_info():
 
 def _describe(kind, name, model, edit):
     revision, fields = store.model_record(kind, name)
+    profile = materials(model, edit)
     if kind == "loras":
         preferred = store.settings()["settings"]["triggerSource"]
-        words, base, source = automatic_metadata(model, preferred)
+        words, base, source = automatic_metadata(model, preferred, profile)
     else:
         words, base, source = [], base_model(model), ""
     info = model.stat()
     result = dict(size=info.st_size, modified=info.st_mtime, video=bool(next(companions(model, VIDEOS), None)),
                   triggers=fields.get("triggers") or words, base=fields.get("base") or base)
+    if edit or profile["v2"]:
+        result.update(modelName=profile.get("modelName"), modelVersionName=profile.get("modelVersionName"),
+                      triggerStatus=profile.get("triggerStatus"),
+                      triggerOrigin="manual" if fields.get("triggers") else source, warnings=profile["warnings"])
+    if "weight" in fields or profile.get("recommendedWeight") is not None:
+        result["suggestedWeight"] = fields.get("weight", profile.get("recommendedWeight"))
     if fields.get("alias"):
         result["alias"] = fields["alias"]
     if kind == "embeddings":
@@ -41,8 +50,17 @@ def _describe(kind, name, model, edit):
         result["coverVideo"] = fields["coverVideo"]
         result["video"] |= fields["coverVideo"]
     if edit:
+        media = gallery_media(model, profile, fields.get("cover"))
+        folder = directory(model)
+        if folder and not profile["v2"]:
+            raw = read(folder / "example.txt")
+            if raw:
+                lines = raw.splitlines()
+                if lines and lines[0].startswith(("触发词", "triggerWord:")):
+                    lines.pop(0)
+                profile["legacyExamples"] = "\n".join(lines).strip()
         result.update(revision=revision, fields=fields, automatic=dict(triggers=words, base=base, source=source),
-                      media=[item for _, item in artwork(model)])
+                      media=media, profile=profile)
     return result
 
 
@@ -87,7 +105,7 @@ def _bases(models):
         kind, name = item.get("kind"), item.get("path")
         try:
             path = resolve_model(kind, name)
-            version = stamp(path), stamp(path.with_suffix(".metadata.json"))
+            version = stamp(path), stamp(path.with_suffix(".metadata.json")), versions(path)
             entries.append((store.model_key(kind, name), path, version))
         except OSError:
             entries.append((None, None, None))
@@ -115,6 +133,8 @@ def _edit(kind, name, model, data):
     fields = {key: store.text(data.get(key, ""), limit) for key, limit in
               (("alias", 150), ("base", 100), ("notes", 4096), ("cover", 32))}
     fields["triggers"] = unique_words([store.text(data.get("triggers", ""), 4096)]) if kind == "loras" else []
+    if kind == "loras" and data.get("weight") is not None:
+        fields["weight"] = store._number(data["weight"], -100, 100)
     if fields["cover"]:
         try:
             cover = selected_artwork(model, fields["cover"])
@@ -125,9 +145,33 @@ def _edit(kind, name, model, data):
     return dict(fields=fields, revision=revision)
 
 
+def _index(models, triggers):
+    if not isinstance(models, list) or len(models) > 100:
+        raise ValueError("每次最多索引 100 个模型。")
+    result = []
+    preferred = store.settings()["settings"]["triggerSource"]
+    for item in models:
+        if not isinstance(item, dict):
+            raise ValueError("模型参数无效。")
+        kind, name = item.get("kind"), item.get("path")
+        try:
+            model = resolve_model(kind, name)
+        except OSError:
+            result.append({})
+            continue
+        profile = materials(model)
+        entry = {key: profile.get(key) for key in ("modelName", "modelVersionName")}
+        if triggers and kind == "loras":
+            entry["detectedTriggers"] = automatic_metadata(model, preferred, profile)[0]
+        result.append(entry)
+    return result
+
+
 def _post(action, data, user):
     if action in ("preview-import", "import"):
         return web.json_response(gallery_backup.restore(user, data, apply=action == "import"))
+    if action == "index":
+        return web.json_response(dict(items=_index(data.get("models"), data.get("triggers") is True)))
     if action == "bases":
         return web.json_response(dict(bases=_bases(data.get("models"))))
     if action == "clear-cache":
@@ -155,12 +199,12 @@ def register_gallery_routes(server):
     details = asyncio.Semaphore(6)
     index = asyncio.Semaphore(1)
     transfers = asyncio.Semaphore(1)
-    limits = {"list": scan, "thumbnail": decode, "bases": index, "clear-cache": index,
+    limits = {"list": scan, "thumbnail": decode, "bases": index, "index": index, "clear-cache": index,
               "backup": transfers, "preview-import": transfers, "import": transfers}
     routes = server.routes
 
     @routes.get("/funcode/models/{action:list|thumbnail|info|details|video|settings|presets|backup}")
-    @routes.post("/funcode/models/{action:favorite|edit|settings|preset|delete-preset|clear-cache|bases|preview-import|import}")
+    @routes.post("/funcode/models/{action:favorite|edit|settings|preset|delete-preset|clear-cache|bases|index|preview-import|import}")
     async def request_model(request):
         action = request.match_info["action"]
         try:

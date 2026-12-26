@@ -93,6 +93,37 @@ def create_fixtures(base):
                 p = folder / "example.jpeg"
             image.save(p.with_suffix(".jpg"))
 
+    add_materials(models)
+
+
+def add_materials(models):
+    import json
+    import shutil
+    model = models / "loras/Set/Style 007.safetensors"
+    folder = model.with_suffix("")
+    folder.mkdir(exist_ok=True)
+    shutil.copyfile(model.with_suffix(".jpg"), folder / "101.jpg")
+    shutil.copyfile(models / "loras/A/Blue.jpg", folder / "102.jpg")
+    common = dict(schemaVersion=2, generationId="test", modelId="42", modelVersionId="23", source="civitai",
+                  modelName="Studio Palette", modelVersionName="Violet", modelFile=model.name,
+                  triggerWords=["oceanmist"], triggerStatus="present")
+    main = dict(common, baseModel="Tiny", modelType="Checkpoint", recommendedWeight=0.7,
+                author={"name": "Studio"}, modelUrl="https://civitai.red/models/42/?modelVersionId=23",
+                cover=dict(imageId="101", fileName=model.stem + ".jpg", mediaFileName="101.jpg"))
+    examples = [dict(imageId="102", type="image", fileName="102.jpg", mediaStatus="local", generationStatus="absent"),
+                dict(imageId="101", type="image", fileName="101.jpg", mediaStatus="local", generationStatus="available",
+                     prompt="violet sky", negativePrompt="haze", seed="18446744073709551615", cfgScale=0)]
+    (folder / "model.json").write_text(json.dumps(main), encoding="utf-8")
+    (folder / "example.json").write_text(json.dumps(dict(common, examples=examples)), encoding="utf-8")
+    (folder / "model.md").write_text('# Studio Palette\n## 说明\n**测试** · [指南](https://example.org/)\n'
+                                    '<span style="color: #aabbcc">文本</span>\n'
+                                    '### Example Prompt\n\n&gt; `mist`\n\n&gt;\n\n&gt; Negative: `haze`\n\n'
+                                    'A &gt; B &amp; C &lt; D &quot;x&quot; &#39;y&#39;&nbsp;&#x2605;\n'
+                                    '&lt;img src=x onerror=alert(1)&gt; &amp;gt;\n'
+                                    '> line one\n&#62; line two\n&#x3e; line three\n'
+                                    '```\n&gt; literal\n```\n'
+                                    '<script>alert(1)</script> [unsafe](javascript:alert(1))', encoding="utf-8")
+
 
 if __name__ == "__main__":
     import sys
