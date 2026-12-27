@@ -101,12 +101,12 @@ class MemoryPanel extends HTMLElement {
 }
 if (!customElements.get(tag)) customElements.define(tag, MemoryPanel);
 
-function addPanel(node, name, element, height, margin = 0) {
+function addPanel(node, name, element, { height, margin = 0, minWidth = 0 }) {
     const widget = node.addDOMWidget(name, "funcode_" + name, element, {
         serialize: false, hideOnZoom: false, margin, getMinHeight: () => height, getMaxHeight: () => height,
     });
     widget.serialize = false;
-    widget.computeLayoutSize = () => ({ minWidth: 245, minHeight: height, maxHeight: height });
+    widget.computeLayoutSize = () => ({ minWidth, minHeight: height, maxHeight: height });
 }
 
 app.registerExtension({
@@ -135,7 +135,7 @@ app.registerExtension({
             node.addProperty("device", "", "string");
             const panel = document.createElement(tag);
             panel.node = node;
-            addPanel(node, "memory_manager", panel, 232, 8);
+            addPanel(node, "memory_manager", panel, { height: 232, margin: 8, minWidth: 245 });
             node.setSize([340, 242]);
             return;
         }
@@ -149,13 +149,17 @@ app.registerExtension({
             if (!status) {
                 status = document.createElement("div");
                 status.className = "funcode-cleanup-status";
-                status.style.cssText = "box-sizing:border-box;padding:0 12px;font:12px/22px system-ui;color:var(--fg-color,#ddd);opacity:.84;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-                addPanel(this, "memory_status", status, 22);
+                status.style.cssText = "box-sizing:border-box;min-width:0;font:12px/22px system-ui;color:var(--fg-color,#ddd);opacity:.84;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+                // Nodes 2.0 already insets the DOM widget on both sides.
+                if (!globalThis.LiteGraph?.vueNodesMode) status.style.paddingInline = "12px";
+                // LiteGraph adds widget padding to minWidth. Let the title and mode set the width.
+                addPanel(this, "memory_status", status, { height: 22 });
                 this.setSize([this.size[0], Math.max(this.size[1], this.computeSize()[1])]);
             }
             status.title = status.textContent = "上次 · " + message;
             return result;
         };
-        node.setSize([Math.max(274, node.size[0]), node.computeSize()[1]]);
+        const [minWidth, height] = node.computeSize();
+        node.setSize([Math.max(248, minWidth), height]);
     },
 });

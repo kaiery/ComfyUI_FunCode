@@ -137,6 +137,60 @@ for (const vue of [false, true]) {
             await cards.first().waitFor({ state: "detached" });
         });
 
+        await t.test("cleanup stays resizable before and after the first status and keeps saved widths", async () => {
+            const mode = "卸载模型并清除缓存";
+            const message = "已卸载模型 · 执行缓存待空闲清理";
+            await page.evaluate(([type, mode]) => {
+                const n = add(type, 400, 230);
+                n.widgets.find(w => w.name === "mode").value = mode;
+                ap.canvas.deselectAll();
+            }, [cleanup, mode]);
+            const measure = async () => {
+                await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+                return page.evaluate(type => {
+                    const n = byType(type);
+                    const box = document.querySelector('[data-node-type="' + type + '"]')?.getBoundingClientRect();
+                    const origin = ap.canvas.canvas.getBoundingClientRect();
+                    const [x, y] = ap.canvas.ds.convertOffsetToCanvas(n.pos);
+                    return {
+                        width: box?.width ?? n.size[0], min: n.computeSize()[0],
+                        right: box?.right ?? origin.x + x + n.size[0],
+                        bottom: box?.bottom ?? origin.y + y + n.size[1],
+                    };
+                }, cleanup);
+            };
+            const resize = async dx => {
+                const { right, bottom } = await measure();
+                await page.mouse.move(right - 5, bottom - 5);
+                await page.mouse.down();
+                await page.mouse.move(right - 5 + dx, bottom - 5, { steps: 12 });
+                await page.mouse.up();
+                return measure();
+            };
+            const reopen = async width => {
+                await page.evaluate(async () => ap.loadGraphData(structuredClone(ap.graph.serialize())));
+                assert.ok(Math.abs((await measure()).width - width) < 1);
+                assert.equal(await page.evaluate(type => byType(type).widgets.find(w => w.name === "mode").value,
+                    cleanup), mode);
+            };
+            const initial = await measure();
+            assert.equal(initial.width, 248);
+            const small = await resize(-120);
+            assert.ok(small.width < initial.width && Math.abs(small.width - initial.min) < 1);
+            await page.evaluate(([type, text]) => byType(type).onExecuted({ memory_status: [text] }), [cleanup, message]);
+            await status.waitFor();
+            const executed = await measure();
+            assert.equal(executed.min, initial.min);
+            assert.equal(executed.width, small.width);
+            assert.equal(await status.getAttribute("title"), "上次 · " + message);
+            const large = await resize(170);
+            assert.ok(large.width > 349);
+            assert.equal((await resize(-240)).width, small.width);
+            await reopen(small.width);
+            await reopen((await resize(175)).width);
+            await page.evaluate(() => ap.graph.clear());
+        });
+
         await t.test("one serial port follows its source, survives reopening and bypasses in place", async () => {
             await page.evaluate(async type => {
                 const b = add(type, 650, 222);
@@ -187,6 +241,8 @@ for (const vue of [false, true]) {
         await t.test("packaged workflow runs image → cleanup → preview → VAE encode and decode", async () => {
             await page.evaluate(async s => ap.loadGraphData(s), workflow);
             await page.waitForFunction(type => byType(type).outputs[0].type === "IMAGE", cleanup);
+            const initialWidth = await page.evaluate(type => byType(type).size[0], cleanup);
+            assert.equal(initialWidth, 248);
             assert.ok(await page.evaluate(type => {
                 const node = byType(type);
                 return node.size[1] === node.computeSize()[1] && !node.widgets.some(w => w.name === "memory_status");
@@ -216,7 +272,9 @@ for (const vue of [false, true]) {
                 if (mode.includes("清除缓存")) assert.match(label, /执行缓存待空闲清理/);
                 await page.getByText("上次 · " + label, { exact: true }).waitFor();
                 assert.equal(await status.count(), 1);
-                assert.ok(await status.evaluate(element => element.offsetHeight >= 20));
+                assert.ok(await status.evaluate(element =>
+                    element.offsetHeight >= 20 && element.scrollWidth <= element.clientWidth));
+                assert.equal(await page.evaluate(type => byType(type).size[0], cleanup), initialWidth);
                 const prompt = prompts.at(-1).prompt;
                 assert.ok(!Object.values(prompt).some(n => n.class_type === memory));
                 assert.deepEqual(prompt["2"].inputs, { data: ["1", 0], mode });
