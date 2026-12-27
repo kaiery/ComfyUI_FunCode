@@ -1,6 +1,10 @@
+import { app } from "../../../scripts/app.js";
 import { bindPanelNavigation } from "../model_gallery/panel.js";
-import { button, copyText, icon, request } from "../model_gallery/media.js";
-import { baseNameFor, displayName, label, modelText } from "../model_gallery/catalog.js";
+import { button, icon, request } from "../model_gallery/media.js";
+import { baseNameFor, displayName, label } from "../model_gallery/catalog.js";
+import { normalizeHex } from "../node_colors/palette.js";
+import { openColorPanel } from "../node_colors/panel.js";
+import { changeColors } from "../node_colors/selection.js";
 import { galleryEvents, loadSettings, settings } from "../model_gallery/settings.js";
 import { openModelGallery } from "../model_gallery/gallery.js";
 import { adjust, choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
@@ -10,6 +14,12 @@ import { attachSort } from "./sortable.js";
 
 const itemFor = row => ({ kind: "loras", path: row.path });
 const formatWeight = weight => Number.isInteger(weight) ? weight.toFixed(1) : String(weight);
+
+function tint(el, hex) {
+    el.classList.toggle("colored", !!hex);
+    if (hex) el.style.setProperty("--row-color", hex);
+    else el.style.removeProperty("--row-color");
+}
 
 function showName({ el, path, check }, alias) {
     const name = alias ? path.slice(0, path.lastIndexOf("/") + 1) + alias : label(path);
@@ -28,6 +38,7 @@ export class StackPanel {
     constructor() {
         this.state = parseConfig();
         this.entries = new Map();
+        this.colors = new Map();
         this.preview = new FloatingPreview();
         this.version = Date.now();
         this.host = document.createElement("div");
@@ -84,7 +95,10 @@ export class StackPanel {
             if (moveRow(this.state.rows, from, to)) this.commit();
         }, () => this.preview.hide());
         bindPanelNavigation(root.querySelector("section"), this.preview, this.content, this.list);
-        this.content.onscroll = () => this.preview.hide();
+        this.content.onscroll = () => {
+            this.preview.hide();
+            this.closeColors?.();
+        };
         this.render();
     }
 
@@ -106,6 +120,55 @@ export class StackPanel {
         this.changed?.(this.value);
     }
 
+    restoreColors(saved) {
+        this.closeColors?.();
+        this.colors.clear();
+        if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+            for (const [key, value] of Object.entries(saved)) {
+                const path = key.replaceAll("\\", "/");
+                const hex = normalizeHex(value);
+                if (hex && this.entries.has(path)) this.colors.set(path, hex);
+            }
+        }
+        for (const [path, entry] of this.entries) tint(entry.el, this.colors.get(path));
+    }
+
+    openColors({ el, path }, anchor) {
+        if (anchor.getAttribute("aria-expanded") === "true") return this.closeColors?.();
+        const canvas = app.canvas;
+        const graph = canvas?.graph;
+        const isValid = () => graph && canvas.graph === graph && !canvas.read_only &&
+            !canvas.selectOnly && el.isConnected && this.entries.get(path)?.el === el;
+        if (!isValid()) return;
+        this.preview.hide();
+        this.closeColors = openColorPanel({
+            title: "LoRA 行配色", anchor, toggleOnAnchor: true, current: this.colors.get(path),
+            isValid,
+            bounds: () => {
+                const { left, right } = this.host.getBoundingClientRect();
+                const { top, bottom } = el.getBoundingClientRect();
+                return { left, right, top, bottom };
+            },
+            onPreview: hex => {
+                tint(el, hex);
+                return () => tint(el, this.colors.get(path));
+            },
+            onApply: hex => {
+                if ((this.colors.get(path) ?? null) === hex) return;
+                changeColors(canvas, () => {
+                    if (hex) this.colors.set(path, hex);
+                    else this.colors.delete(path);
+                    tint(el, hex);
+                });
+            },
+            onClose: () => {
+                anchor.setAttribute("aria-expanded", "false");
+                this.closeColors = null;
+            },
+        });
+        anchor.setAttribute("aria-expanded", "true");
+    }
+
     remove(path) {
         const index = this.state.rows.findIndex(row => row.path === path);
         if (index < 0) return false;
@@ -125,6 +188,7 @@ export class StackPanel {
             onRemove: path => this.remove(path),
             onUse: (path, weight = settings.weight) => {
                 if (!choose(this.state, path, replacing, weight)) return false;
+                if (this.colors.has(replacing)) this.colors.set(path, this.colors.get(replacing));
                 this.commit();
                 if (!replacing) this.content.scrollTop = this.content.scrollHeight;
                 return true;
@@ -168,7 +232,7 @@ export class StackPanel {
     }
 
     hover(entry) {
-        if (!entry.info || this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
+        if (!entry.info || this.closeColors || this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
         this.preview.schedule(entry.el, itemFor(entry), entry.info, this.version);
     }
 
@@ -176,6 +240,7 @@ export class StackPanel {
         const el = document.createElement("div");
         el.className = "row";
         el.dataset.path = path;
+        tint(el, this.colors.get(path));
         el.innerHTML = `
             ${button("drag", "drag", "拖动排序或使用上下方向键")}
             <input type="checkbox" title="启用 · Alt 单击单独启用或恢复">
@@ -189,9 +254,12 @@ export class StackPanel {
                 ${button("plus", "right", "增大权重")}
             </div>
             <div class="actions">
-                ${button("copy", "copy", "复制当前 LoRA 标签")}
+                ${button("color", "palette", "设置行颜色")}
                 ${button("remove", "close", "从列表移除")}
             </div>`;
+        const color = el.querySelector("[data-action=color]");
+        color.setAttribute("aria-haspopup", "dialog");
+        color.setAttribute("aria-expanded", "false");
         const check = el.querySelector("input[type=checkbox]");
         const input = el.querySelector("input[type=number]");
         const entry = { el, path, check, input };
@@ -230,7 +298,7 @@ export class StackPanel {
             input.value = formatWeight(settings.weight);
             this.commit();
         };
-        el.onclick = async event => {
+        el.onclick = event => {
             const control = event.target.closest("button");
             if (!control) return;
             const action = control.dataset.action;
@@ -240,18 +308,8 @@ export class StackPanel {
             } else if (action === "remove") return this.remove(row.path);
             else if (action === "replace") return this.open(row.path);
             else if (action === "retry") return this.fetchInfo(entry);
-            else if (action === "copy") {
-                const ok = await copyText(modelText(itemFor(row), row.weight), document.body);
-                if (!el.isConnected) return;
-                clearTimeout(entry.timer);
-                control.innerHTML = icon(ok ? "tick" : "close");
-                control.title = ok ? "已复制" : "复制失败，请检查剪贴板权限";
-                entry.timer = setTimeout(() => {
-                    control.innerHTML = icon("copy");
-                    control.title = "复制当前 LoRA 标签";
-                }, 1500);
-                return;
-            } else return;
+            else if (action === "color") return this.openColors(entry, control);
+            else return;
             this.commit();
         };
         this.fetchInfo(entry);
@@ -259,7 +317,8 @@ export class StackPanel {
     }
 
     drop(entry) {
-        clearTimeout(entry.timer);
+        this.closeColors?.();
+        this.colors.delete(entry.path);
         entry.abort?.abort();
         entry.el.remove();
         this.entries.delete(entry.path);

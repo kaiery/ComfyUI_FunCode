@@ -36,7 +36,29 @@ class TinySource:
         return tiny_model(), [("A/Blue.safetensors", 0.5, 1), ("B/Clip.safetensors", -0.25, 0)]
 
 
-NODE_CLASS_MAPPINGS = {"FunCodeTinySource": TinySource}
+class TinyResult:
+    """Read all three stack outputs on every run, including cache hits."""
+
+    RETURN_TYPES = ()
+    FUNCTION = "inspect_stack"
+    CATEGORY = "tests"
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"model": ("MODEL",), "words": ("STRING", {"forceInput": True}),
+                             "tags": ("STRING", {"forceInput": True})}}
+
+    @classmethod
+    def IS_CHANGED(cls, **kwargs):
+        return float("nan")
+
+    def inspect_stack(self, model, words, tags):
+        weight = model.patch_weight_to_device("diffusion_model.0.weight", torch.device("cpu"), return_weight=True)
+        return {"ui": {"weights": weight.tolist(), "words": [words], "tags": [tags]}, "result": ()}
+
+
+NODE_CLASS_MAPPINGS = {"FunCodeTinySource": TinySource, "FunCodeTinyResult": TinyResult}
 
 
 def create_fixtures(base):

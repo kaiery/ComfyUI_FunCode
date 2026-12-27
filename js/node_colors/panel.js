@@ -3,16 +3,29 @@ import { applyColors, isGroup, matches, previewColors, selection } from "./selec
 
 const state = readColors();
 const allColors = palettes.flatMap(p => p.colors);
+let closeActive;
+
+// Load the shared styles even if the canvas toolbar extension is disabled.
+const css = document.createElement("link");
+css.rel = "stylesheet";
+css.href = new URL("./panel.css", import.meta.url).href;
+document.head.append(css);
+
 const markup = `
     <header>
-        <i class="pi pi-palette" aria-hidden="true"></i><strong>节点配色</strong>
+        <i class="pi pi-palette" aria-hidden="true"></i><strong></strong>
         <span class="fc-count"></span>
         <button class="fc-close" aria-label="关闭" title="关闭 (Esc)"><i class="pi pi-times"></i></button>
     </header>
     <div class="fc-tabs" role="group" aria-label="预设色系"></div>
     <div class="fc-grid fc-presets" role="group" aria-label="预设颜色"></div>
     <section>
-        <div class="fc-row">最近使用<span class="fc-empty">暂无记录</span></div>
+        <div class="fc-row">最近使用
+            <span class="fc-empty">暂无记录</span>
+            <button class="fc-clear-recent" type="button" aria-label="清空最近使用" title="清空最近使用，不影响收藏">
+                <i class="pi pi-trash" aria-hidden="true"></i>清空
+            </button>
+        </div>
         <div class="fc-grid fc-recent" role="group" aria-label="最近使用"></div>
         <div class="fc-row">我的收藏
             <button class="fc-star" type="button"></button>
@@ -50,13 +63,8 @@ const markup = `
     </footer>
 `;
 
-function position(panel, canvas, items, anchor) {
+function selectionBounds(canvas, items) {
     const rect = canvas.canvas.getBoundingClientRect();
-    const button = anchor?.getBoundingClientRect();
-    const gap = 12;
-    const width = panel.offsetWidth;
-    const height = panel.offsetHeight;
-    const edge = innerWidth - width - gap;
     let left = innerWidth, right = 0, top = innerHeight;
     for (const item of items) {
         const [x, y] = canvas.ds.convertOffsetToCanvas(item.pos);
@@ -64,14 +72,35 @@ function position(panel, canvas, items, anchor) {
         right = Math.max(right, rect.left + x + item.size[0] * canvas.ds.scale);
         top = Math.min(top, rect.top + y);
     }
-    // Place to the side of the selection so a live preview remains visible.
-    const x = right + gap <= edge ? right + gap : left >= width + 2 * gap
-        ? left - width - gap : (button?.right ?? right) + gap;
-    panel.style.left = Math.max(gap, Math.min(edge, x)) + "px";
-    panel.style.top = Math.max(gap, Math.min(innerHeight - height - gap, button?.top ?? top)) + "px";
+    return { left, right, top };
 }
 
-function fillGrid(grid, colors, current) {
+function position(panel, { left, right, top, bottom }, anchor) {
+    const button = anchor?.getBoundingClientRect();
+    const gap = 12;
+    const width = panel.offsetWidth;
+    const edge = innerWidth - width - gap;
+    // Place to the side of the selection so a live preview remains visible.
+    let x = (button?.right ?? right) + gap, y = button?.top ?? top;
+    let maxHeight = "";
+    if (right + gap <= edge) x = right + gap;
+    else if (left >= width + 2 * gap) x = left - width - gap;
+    else if (bottom != null) {
+        // For a full-width row, scroll the picker instead of covering the live preview.
+        x = right - width;
+        const above = top - 2 * gap, below = innerHeight - bottom - 2 * gap;
+        const room = Math.max(above, below);
+        if (room >= 120) {
+            maxHeight = room + "px";
+            y = below >= above ? bottom + gap : top - gap - Math.min(panel.offsetHeight, room);
+        }
+    }
+    panel.style.maxHeight = maxHeight;
+    panel.style.left = Math.max(gap, Math.min(edge, x)) + "px";
+    panel.style.top = Math.max(gap, Math.min(innerHeight - panel.offsetHeight - gap, y)) + "px";
+}
+
+function fillGrid(grid, colors, current, hint = "") {
     const focused = grid.contains(document.activeElement) && document.activeElement.dataset.hex;
     const cells = colors.map(hex => {
         const button = document.createElement("button");
@@ -79,7 +108,7 @@ function fillGrid(grid, colors, current) {
         button.dataset.hex = hex;
         button.style.setProperty("--swatch", hex);
         const name = state.favorites.get(hex);
-        button.title = name ? name + " · " + hex : hex;
+        button.title = (name ? name + " · " + hex : hex) + hint;
         button.setAttribute("aria-label", button.title);
         button.setAttribute("aria-pressed", String(current === hex));
         button.tabIndex = -1;
@@ -99,38 +128,52 @@ export function matchingBase(items) {
     }
 }
 
-export function openPanel(canvas, items, anchor, onClose) {
+export function openPanel(canvas, items, anchor) {
     const graph = canvas.graph;
     const selected = new Set(selection(canvas));
+    const groups = items.filter(isGroup).length;
+    const nodes = items.length - groups;
+    return openColorPanel({
+        title: "节点配色", anchor, current: matchingBase(items),
+        caption: [nodes && nodes + " 个节点", groups && groups + " 个分组"].filter(Boolean).join(" · "),
+        bounds: () => selectionBounds(canvas, items),
+        isValid() {
+            if (canvas.graph !== graph || canvas.read_only || canvas.selectOnly) return false;
+            const now = selection(canvas);
+            return now.length === selected.size && now.every(item => selected.has(item)) &&
+                items.every(item => item.graph === graph);
+        },
+        onPreview: hex => previewColors(canvas, items, colorOption(hex)),
+        onApply: hex => applyColors(canvas, items, hex ? colorOption(hex) : null),
+    });
+}
+
+// Preview callbacks return a cleanup function. Only onApply may change saved state.
+export function openColorPanel({
+    title, anchor, current, caption, bounds, isValid, onPreview, onApply, onClose, toggleOnAnchor = false,
+}) {
+    closeActive?.();
     const controller = new AbortController();
     const { signal } = controller;
     const panel = document.createElement("div");
     panel.className = "fc-colors";
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "FunCode 节点配色");
+    panel.setAttribute("aria-label", "FunCode " + title);
     panel.tabIndex = -1;
     panel.innerHTML = markup;
     const $ = selector => panel.querySelector(selector);
-    const groups = items.filter(isGroup).length;
-    const nodes = items.length - groups;
-    $(".fc-count").textContent = [nodes && nodes + " 个节点", groups && groups + " 个分组"].filter(Boolean).join(" · ");
+    $("header strong").textContent = title;
     const picker = $('input[type="color"]');
     const hexInput = $(".fc-hex");
     const channels = [...panel.querySelectorAll(".fc-rgb input")];
     const name = $(".fc-name");
     const editor = $(".fc-editor");
-    let current = matchingBase(items);
+    const recent = $(".fc-recent");
+    const clearRecent = $(".fc-clear-recent");
     let draft = current ?? state.recent[0] ?? "#68AFA5";
     let editing;
     let restore;
     let customPreview = false;
-
-    function validSelection() {
-        if (canvas.graph !== graph || canvas.read_only || canvas.selectOnly) return false;
-        const now = selection(canvas);
-        return now.length === selected.size && now.every(item => selected.has(item)) &&
-            items.every(item => item.graph === graph);
-    }
 
     function clearPreview() {
         restore?.();
@@ -139,8 +182,8 @@ export function openPanel(canvas, items, anchor, onClose) {
 
     function preview(hex) {
         clearPreview();
-        if (!validSelection()) return close();
-        if (hex && hex !== current) restore = previewColors(canvas, items, colorOption(hex));
+        if (!isValid()) return close();
+        if (hex && hex !== current) restore = onPreview(hex);
     }
 
     function close() {
@@ -148,7 +191,8 @@ export function openPanel(canvas, items, anchor, onClose) {
         controller.abort();
         clearPreview();
         panel.remove();
-        onClose();
+        closeActive = null;
+        onClose?.();
     }
 
     function persist() {
@@ -174,22 +218,35 @@ export function openPanel(canvas, items, anchor, onClose) {
         if (source !== "rgb") rgbValues(hex).forEach((v, i) => channels[i].value = v);
     }
 
+    function renderRecent() {
+        fillGrid(recent, state.recent, current, " · 左键应用 · 右键移除");
+        $(".fc-empty").hidden = !!state.recent.length;
+        clearRecent.hidden = !state.recent.length;
+    }
+
+    function removeRecent(hex) {
+        state.recent = hex ? state.recent.filter(color => color !== hex) : [];
+        renderRecent();
+        preview(customPreview ? draft : null);
+        persist();
+    }
+
     function renderGrids() {
+        $(".fc-count").textContent = caption ?? ("当前 · " + (current || "主题默认"));
         for (const [i, button] of [...$(".fc-tabs").children].entries()) {
             button.setAttribute("aria-pressed", String(i === state.page));
         }
         fillGrid($(".fc-presets"), palettes[state.page].colors, current);
-        fillGrid($(".fc-recent"), state.recent, current);
-        $(".fc-empty").hidden = !!state.recent.length;
+        renderRecent();
         fillGrid($(".fc-favorites"), [...state.favorites.keys()], current);
     }
 
     function commit(hex) {
-        if (!validSelection()) return close();
+        if (!isValid()) return close();
         customPreview = false;
         clearPreview();
         editor.hidden = true;
-        applyColors(canvas, items, hex ? colorOption(hex) : null);
+        onApply(hex);
         current = hex;
         if (hex) rememberColor(state, hex);
         setDraft(hex ?? state.recent[0] ?? "#68AFA5");
@@ -230,10 +287,17 @@ export function openPanel(canvas, items, anchor, onClose) {
     });
 
     for (const grid of panel.querySelectorAll(".fc-grid")) {
-        grid.onpointerover = event => {
-            if (event.pointerType !== "touch" && event.target.dataset.hex) preview(event.target.dataset.hex);
+        // Removing a recent swatch can fire pointerover on its replacement even
+        // with a stationary mouse. Preview only when the pointer actually moves.
+        let hovered;
+        grid.onpointermove = event => {
+            const { hex } = event.target.dataset;
+            if (event.pointerType === "touch" || !hex || hovered === event.target) return;
+            hovered = event.target;
+            preview(hex);
         };
         grid.onpointerout = event => {
+            hovered = null;
             if (event.target.dataset.hex) preview(customPreview ? draft : null);
         };
         grid.onclick = event => {
@@ -244,7 +308,8 @@ export function openPanel(canvas, items, anchor, onClose) {
             const { hex } = event.target.dataset;
             if (!hex) return;
             event.preventDefault();
-            editFavorite(hex);
+            if (grid === recent) removeRecent(hex);
+            else editFavorite(hex);
         };
         grid.onkeydown = event => {
             const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 10, ArrowUp: -10 }[event.key];
@@ -262,6 +327,7 @@ export function openPanel(canvas, items, anchor, onClose) {
         grid.onfocusout = () => preview(customPreview ? draft : null);
     }
 
+    clearRecent.onclick = () => removeRecent();
     $(".fc-star").onclick = () => editFavorite(draft);
     $(".fc-save").onclick = () => saveFavorite();
     $(".fc-remove").onclick = () => saveFavorite(true);
@@ -299,8 +365,13 @@ export function openPanel(canvas, items, anchor, onClose) {
         }
     });
     document.addEventListener("pointerdown", event => {
+        if (toggleOnAnchor && event.composedPath().includes(anchor)) return;
         if (!panel.contains(event.target)) close();
     }, { capture: true, signal });
+    // A canvas zoom changes the anchor's screen position without a window resize.
+    document.addEventListener("wheel", event => {
+        if (!panel.contains(event.target)) close();
+    }, { capture: true, passive: true, signal });
     document.addEventListener("keydown", event => {
         if (event.key === "Escape") {
             event.preventDefault();
@@ -317,17 +388,18 @@ export function openPanel(canvas, items, anchor, onClose) {
     setDraft(draft);
     renderGrids();
     document.body.append(panel);
-    const reposition = () => position(panel, canvas, items, anchor);
+    const reposition = () => position(panel, bounds(), anchor);
     reposition();
     panel.focus({ preventScroll: true });
     const observer = new ResizeObserver(reposition);
     observer.observe(panel);
     window.addEventListener("resize", reposition, { signal });
     // Selection can also change without a click (keyboard, undo, workflow switch).
-    const watch = setInterval(() => { if (!validSelection()) close(); }, 180);
+    const watch = setInterval(() => { if (!isValid()) close(); }, 180);
     signal.addEventListener("abort", () => {
         clearInterval(watch);
         observer.disconnect();
     });
+    closeActive = close;
     return close;
 }

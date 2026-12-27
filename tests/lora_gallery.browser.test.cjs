@@ -261,9 +261,11 @@ for (const vue of [false, true]) {
             await blueCard.locator("[data-action=use]").click();
             await close();
             await rows.first().getByText("A/海岸柔光", { exact: true }).waitFor();
-            await rows.first().hover();
-            await rows.first().locator("[data-action=copy]").click();
-            assert.equal(await page.evaluate(() => copies.at(-1)), "<lora:A/Blue:1>");
+            await rows.first().locator("[data-action=color]").click();
+            const swatch = page.locator(".fc-colors .fc-presets button").nth(16);
+            const hex = await swatch.getAttribute("data-hex");
+            await swatch.click();
+            await esc();
             await open();
             await edit();
             await field("alias").fill("");
@@ -274,6 +276,9 @@ for (const vue of [false, true]) {
             await save();
             await close();
             await rows.first().getByText("A/海岸柔光", { exact: true }).waitFor();
+            assert.equal(await rows.first().evaluate(el => el.style.getPropertyValue("--row-color")), hex);
+            assert.deepEqual(await page.evaluate(() => stackNode().serialize().properties.funcode_lora_colors),
+                { [blue]: hex });
             assert.deepEqual(await read(), before);
         });
 
@@ -489,6 +494,9 @@ for (const vue of [false, true]) {
 
         step("nested presets, append skips duplicates, replace restores settings, update and delete confirmations", async () => {
             const presets = () => host.locator(".presets").click();
+            const colors = () => page.evaluate(() => stackNode().serialize().properties.funcode_lora_colors);
+            const originalColors = await colors();
+            assert.ok(originalColors[blue]);
             await rows.last().locator("input[type=checkbox]").uncheck();
             const original = await read();
             await presets();
@@ -496,6 +504,8 @@ for (const vue of [false, true]) {
             await field("name").fill("海岸组合");
             await modal.locator("#save").click();
             await modal.getByText("预设已保存").waitFor();
+            const saved = (await get("presets")).presets.find(p => p.folder === "测试/风格" && p.name === "海岸组合");
+            assert.deepEqual(saved.rows, original.rows);
             await esc();
             await modal.waitFor({ state: "detached" });
             await rows.last().locator("[data-action=remove]").click();
@@ -507,6 +517,7 @@ for (const vue of [false, true]) {
             await checkWidth(375, 670);
             await checkWidth(1440, 900);
             await modal.locator("#append").click();
+            assert.deepEqual(await colors(), originalColors);
             assert.deepEqual((await read()).rows.map(row => row.weight), [0.77, 0.8]);
             assert.equal((await read()).rows[1].enabled, false);
             await rows.first().locator("input[type=checkbox]").click({ modifiers: ["Alt"] });
@@ -514,6 +525,7 @@ for (const vue of [false, true]) {
             await modal.locator("#replace").click();
             await modal.locator("#confirm").click();
             assert.deepEqual(await read(), original);
+            assert.deepEqual(await colors(), originalColors);
             const serialized = await page.evaluate(async () => {
                 const stack = stackNode();
                 const { output, workflow } = await editor.graphToPrompt();

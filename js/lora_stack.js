@@ -48,6 +48,7 @@ app.registerExtension({
         const configured = node.onConfigure;
         node.onConfigure = function (data) {
             const result = configured?.apply(this, arguments);
+            panel.restoreColors(data.properties?.funcode_lora_colors);
             autoHeight = undefined;
             if (data.properties?.funcode_auto_height ?? !data.size) fit(true);
             return result;
@@ -57,6 +58,9 @@ app.registerExtension({
             const result = serialize?.apply(this, arguments);
             data.properties ??= {};
             data.properties.funcode_auto_height = automatic();
+            // Row colours belong to this workflow node, never to the execution widget.
+            if (panel.colors.size) data.properties.funcode_lora_colors = Object.fromEntries(panel.colors);
+            else delete data.properties.funcode_lora_colors;
             return result;
         };
         const executed = node.onExecuted;

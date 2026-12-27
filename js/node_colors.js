@@ -4,7 +4,6 @@ import { canColor, isGroup, selection } from "./node_colors/selection.js";
 
 const command = "FunCode.NodeColors";
 const label = "FunCode 节点配色";
-let closePanel;
 let pendingIndicator;
 
 // Native colours set an inline icon colour. Custom pairs are unrecognised
@@ -29,10 +28,9 @@ function syncIndicator() {
 }
 
 function open(anchor, clicked) {
-    closePanel?.();
     const items = selection(app.canvas, clicked);
     if (!items.length) return;
-    closePanel = openPanel(app.canvas, items, anchor, () => { closePanel = null; });
+    openPanel(app.canvas, items, anchor);
 }
 
 // The native picker is mounted on demand. Extend just its open row after Vue
@@ -69,10 +67,6 @@ function extendPicker(trigger) {
 app.registerExtension({
     name: command,
     setup() {
-        const css = document.createElement("link");
-        css.rel = "stylesheet";
-        css.href = new URL("./node_colors/panel.css", import.meta.url).href;
-        document.head.append(css);
         document.addEventListener("litegraph:canvas", event => {
             if (event.detail?.subType === "after-change") syncIndicator();
         });

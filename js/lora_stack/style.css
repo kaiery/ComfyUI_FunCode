@@ -109,6 +109,27 @@ input[type=checkbox] {
 }
 .row:nth-child(even) { background: color-mix(in srgb, var(--fc-control) 60%, var(--fc-node)); }
 .row:hover, .row:focus-within { background: var(--fc-hover); }
+.row.colored {
+    --row-bg: color-mix(in srgb, var(--row-color) 33%, var(--fc-node));
+    --fc-secondary: color-mix(in srgb, var(--fc-text) 80%, var(--row-bg));
+    background: var(--row-bg);
+}
+/* Keep each hue recognisable on both canvases, even for very bright or dark swatches. */
+@supports (color: light-dark(oklch(from red l c h), black)) {
+    .row.colored {
+        --row-bg: light-dark(
+            oklch(from var(--row-color) calc(.79 + .16 * l) calc(.55 * c) h),
+            oklch(from var(--row-color) calc(.26 + .18 * l) calc(.55 * c) h));
+        --fc-text: light-dark(#15191e, #f8fafc);
+        --fc-warn: light-dark(#693800, #ffda8b);
+        --fc-danger: light-dark(#85142d, #ffc1bf);
+        color: var(--fc-text);
+    }
+}
+.row.colored:is(:hover, :focus-within) {
+    outline: 1px solid color-mix(in srgb, var(--fc-text) 35%, transparent);
+    outline-offset: -1px;
+}
 .row.dragging { opacity: .48; }
 .before { box-shadow: inset 0 2px var(--fc-primary); }
 .after { box-shadow: inset 0 -2px var(--fc-primary); }
@@ -163,6 +184,15 @@ input[type=checkbox] {
 .actions svg { width: 13px; height: 13px; }
 .actions [data-action=remove]:hover { color: var(--fc-danger); background: color-mix(in srgb, var(--fc-danger) 14%, transparent); }
 .row:hover .actions, .row:focus-within .actions { opacity: 1; }
+.row:has([data-action=color][aria-expanded=true]) {
+    outline: 1px solid color-mix(in srgb, var(--fc-text) 65%, transparent);
+    outline-offset: -1px;
+}
+.actions:has([aria-expanded=true]) { opacity: 1; }
+[data-action=color][aria-expanded=true] {
+    color: var(--fc-text);
+    background: color-mix(in srgb, var(--fc-text) 14%, transparent);
+}
 @media (hover: none) { .actions { opacity: 1; } }
 @container (max-width: 450px) {
     .name { font-size: 12px; }

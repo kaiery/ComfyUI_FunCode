@@ -75,14 +75,21 @@ export function previewColors(canvas, items, option) {
 
 export function applyColors(canvas, items, option) {
     const changed = items.filter(item => !matches(item, option));
-    if (!changed.length || canvas.read_only || canvas.selectOnly) return;
+    if (!changed.length) return;
+    changeColors(canvas, () => {
+        for (const item of changed) item.setColorOption(option);
+    });
+}
+
+export function changeColors(canvas, update) {
+    if (canvas.read_only || canvas.selectOnly) return;
     // The canvas events drive Comfy's undo tracker. One pair covers the
     // entire selection. Older LiteGraph builds use graph callbacks.
     const events = canvas.emitBeforeChange && canvas.emitAfterChange;
     if (events) canvas.emitBeforeChange();
     else canvas.graph.beforeChange();
     try {
-        for (const item of changed) item.setColorOption(option);
+        update();
     } finally {
         if (events) canvas.emitAfterChange();
         else canvas.graph.afterChange();

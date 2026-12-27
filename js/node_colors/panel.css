@@ -153,8 +153,9 @@
     border-top: 1px solid var(--line);
 }
 .fc-colors .fc-row { justify-content: space-between; min-height: 27px; font-weight: 500; }
-.fc-colors :is(.fc-empty, .fc-star, footer) { color: var(--quiet); font-size: 12px; font-weight: 400; }
-.fc-colors .fc-star { margin-right: -5px; }
+.fc-colors :is(.fc-empty, .fc-star, .fc-clear-recent, footer) { color: var(--quiet); font-size: 12px; font-weight: 400; }
+.fc-colors :is(.fc-star, .fc-clear-recent) { margin-right: -5px; }
+.fc-colors .fc-clear-recent:hover { color: var(--destructive, #cd624d); }
 .fc-colors .fc-star .pi-star-fill { color: #d69c32; }
 .fc-colors .fc-favorites { max-height: 100px; overflow: auto; scrollbar-width: thin; }
 .fc-colors .fc-editor { gap: 3px; margin: 6px 0 9px; }

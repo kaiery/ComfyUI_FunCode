@@ -157,6 +157,9 @@ for (const vue of [false, true]) {
 
         await t.test("empty stack follows the initial ComfyUI palette", async () => {
             await host.locator(".empty").waitFor();
+            // The shadow DOM can appear before its linked theme finishes loading.
+            await page.waitForFunction(() => getComputedStyle(document.querySelector(".funcode-lora-stack"))
+                .getPropertyValue("--fc-node").trim());
             const [, , scheme] = await checkPalette(host.locator("section"), "--component-node-background");
             assert.equal(scheme, initialPalette);
             await checkPalette(host.locator("header"), "--node-header");
@@ -600,7 +603,7 @@ for (const vue of [false, true]) {
             assert.deepEqual(await read(), before);
         });
 
-        await t.test("toggle, Solo restoration, steps, typed weight, copy current value", async () => {
+        await t.test("toggle, Solo restoration, steps and typed weight", async () => {
             const all = host.locator("header input");
             const toggle = index => rows.nth(index).locator("input[type=checkbox]");
             await toggle(0).click();
@@ -627,8 +630,9 @@ for (const vue of [false, true]) {
             assert.equal((await read()).config.rows[0].weight, 1);
             await weight.fill("-0.35");
             await weight.press("Enter");
-            await first.locator("[data-action=copy]").click();
-            assert.equal(await copied(), "<lora:A/Blue:-0.35>");
+            assert.equal((await read()).config.rows[0].weight, -0.35);
+            assert.equal(await rows.locator("[data-action=copy]").count(), 0);
+            assert.equal(await first.locator("[data-action=color]").getAttribute("title"), "设置行颜色");
             assert.deepEqual((await read()).config, (await read()).saved);
         });
 
@@ -723,7 +727,7 @@ for (const vue of [false, true]) {
             assert.deepEqual(await read(), before);
         });
 
-        await t.test("missing model can be relocated without losing weight or order", async () => {
+        await t.test("missing model can be relocated without losing weight, order or row color", async () => {
             await page.evaluate(() => {
                 const w = stackNode().widgets[0];
                 const data = JSON.parse(w.value);
@@ -731,6 +735,11 @@ for (const vue of [false, true]) {
                 data.rows[0].path = "lost.safetensors";
                 w.value = JSON.stringify(data);
             });
+            await rows.first().locator("[data-action=color]").click();
+            const swatch = page.locator(".fc-colors .fc-presets button").nth(25);
+            const hex = await swatch.getAttribute("data-hex");
+            await swatch.click();
+            await page.keyboard.press("Escape");
             await rows.first().locator("[data-action=replace]").click();
             await card(blue).click();
             assert.equal(await card(blue).locator(".confirm").isVisible(), false);
@@ -738,6 +747,9 @@ for (const vue of [false, true]) {
             assert.equal(await gallery.count(), 0);
             assert.equal((await read()).config.rows[0].weight, 0.5);
             assert.equal((await read()).config.rows[0].path, clip);
+            assert.deepEqual(await page.evaluate(() => stackNode().serialize().properties.funcode_lora_colors),
+                { [clip]: hex });
+            assert.equal(await rows.first().evaluate(el => el.style.getPropertyValue("--row-color")), hex);
             await rows.first().hover();
             await preview.waitFor();
             await page.evaluate(() => editor.graph.remove(stackNode()));
