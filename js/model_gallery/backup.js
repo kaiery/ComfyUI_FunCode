@@ -1,6 +1,6 @@
 import { post, request } from "./media.js";
 
-const groups = { models: "模型资料", favorites: "我的收藏", presets: "我的预设", settings: "模型库设置" };
+const groups = { models: "模型资料", favorites: "我的收藏", presets: "组合预设", curves: "曲线预设及常用关联", settings: "模型库设置" };
 
 export const backupControls = `
     <section class="backup">
@@ -78,7 +78,7 @@ export function bindBackup(ui, hasDraft, onImported) {
         pending = { backup, token };
         let added = 0, changed = 0;
         for (const id of Object.keys(groups)) {
-            const row = counts[id], cells = get("#count-" + id).cells;
+            const row = counts[id] || { added: 0, changed: 0, same: 0 }, cells = get("#count-" + id).cells;
             cells[1].textContent = row.added;
             cells[2].textContent = row.changed;
             cells[3].textContent = row.same;

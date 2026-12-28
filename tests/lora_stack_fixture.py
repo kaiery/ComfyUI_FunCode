@@ -12,6 +12,7 @@ def tiny_model():
     module.diffusion_model = torch.nn.Sequential(torch.nn.Linear(2, 2, bias=False))
     module.diffusion_model[0].weight.data.zero_()
     module.model_config = SimpleNamespace(unet_config={})
+    module.model_sampling = SimpleNamespace(percent_to_sigma=lambda p: 1 - p)
     return ModelPatcher(module, torch.device("cpu"), torch.device("cpu"))
 
 
@@ -54,6 +55,22 @@ class TinyResult:
         return float("nan")
 
     def inspect_stack(self, model, words, tags):
+        from comfy.model_base import BaseModel
+        from comfy.patcher_extension import WrappersMP
+        if model.get_all_wrappers(WrappersMP.APPLY_MODEL):
+            from unittest.mock import patch
+            options = {"wrappers": model.wrappers}
+            def forward(x, *args, **kwargs):
+                return model.model.diffusion_model(x)
+            model.patch_model(torch.device("cpu"))
+            try:
+                with patch.object(model.model, "_apply_model", forward, create=True):
+                    outputs = [BaseModel.apply_model(model.model, torch.eye(2), torch.tensor([sigma]),
+                                                     transformer_options=options).tolist()
+                               for sigma in [1., .5, 0.]]
+            finally:
+                model.unpatch_model(torch.device("cpu"))
+            return {"ui": {"steps": outputs, "words": [words], "tags": [tags]}, "result": ()}
         weight = model.patch_weight_to_device("diffusion_model.0.weight", torch.device("cpu"), return_weight=True)
         return {"ui": {"weights": weight.tolist(), "words": [words], "tags": [tags]}, "result": ()}
 

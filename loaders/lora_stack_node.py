@@ -1,4 +1,4 @@
-"""Ordered static LoRA stacks using ComfyUI's native MODEL-only loader."""
+"""Ordered MODEL-only LoRA stacks with optional per-row strength curves."""
 
 from collections import OrderedDict
 from threading import Lock
@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from .gallery_store import trigger_config
+from .lora_curve import Curve, validate_curve
 from .lora_metadata import fingerprint, read_metadata, unique_words
 from .model_catalog import extensions, path_key, relative_name, resolve_model
 
@@ -68,7 +69,17 @@ def _config(value):
         key = path_key(name)
         if key in rows:
             raise ValueError(f"列表中有重复的 LoRA：{name}")
-        rows[key] = (name, _weight(item.get("weight", 1)), item.get("enabled", True))
+        weight = _weight(item.get("weight", 1))
+        mode = "静态"
+        if "curve" in item:
+            config = validate_curve(item["curve"], name)
+            if config["enabled"]:
+                curve = Curve(config["points"])
+                if min(curve.y) == max(curve.y):
+                    weight, mode = float(curve.y[0]), "水平线"
+                else:
+                    weight, mode = curve, "动态"
+        rows[key] = (name, weight, item.get("enabled", True), mode)
     solo = value.get("solo")
     if solo is not None:
         solo = path_key(relative_name(solo))
@@ -86,16 +97,25 @@ def _external(stack):
     for entry in stack:
         if not isinstance(entry, (list, tuple)) or len(entry) < 2:
             raise ValueError("外接静态栈需要 (模型路径, 模型权重, CLIP 权重) 条目。")
-        if len(entry) > 4 or (len(entry) == 4 and entry[3] not in (None, False, {"enabled": False})):
-            raise ValueError("仅支持静态 LoRA 栈，请先关闭动态权重曲线和分块权重。")
+        # Some stackers use slot 3 for a schedule instead of a CLIP scalar.
+        # Never discard structured data, even if an internal row masks it.
+        extra = entry[3] if len(entry) > 3 else None
+        disabled = isinstance(extra, dict) and extra.get("enabled") is False and len(extra) == 1
+        if (len(entry) > 4 or any(isinstance(value, (dict, list, tuple)) for value in entry[1:3])
+                or not (extra is None or extra is False or disabled)):
+            raise ValueError(f"外接栈「{entry[0]}」含扩展配置，请在上游关闭曲线、分块权重并输出静态条目。")
         if entry[0] in (None, "None", ""):
             continue
         name = _path(entry[0])
-        entries[path_key(name)] = (name, _weight(entry[1]))
+        try:
+            weight = _weight(entry[1])
+        except ValueError as exc:
+            raise ValueError(f"外接栈「{name}」{exc}请在上游输出静态权重。") from exc
+        entries[path_key(name)] = (name, weight)
     return entries
 
 
-def plan(stack_config, lora_stack):
+def plan(stack_config, lora_stack, feedback=None):
     rows, solo = _config(stack_config)
     active, external = [], []
     for key, (name, weight) in _external(lora_stack).items():
@@ -103,9 +123,15 @@ def plan(stack_config, lora_stack):
         external.append(dict(path=name, weight=weight, reason=reason))
         if not reason:
             active.append((name, weight))
-    for key, (name, weight, enabled) in rows.items():
-        if weight and (key == solo if solo else enabled):
+    for key, (name, weight, enabled, mode) in rows.items():
+        selected = key == solo if solo else enabled
+        if weight and selected:
             active.append((name, weight))
+        if feedback is not None:
+            values = weight.y if isinstance(weight, Curve) else (weight,)
+            reason = "" if selected else "Solo 排除" if solo else "已禁用"
+            feedback[name] = dict(path=name, mode=mode, low=min(values), high=max(values),
+                                  status=reason or ("已挂载" if weight else "零权重"))
     return [(name, weight, resolve_model("loras", name)) for name, weight in active], external
 
 
@@ -125,11 +151,12 @@ class LoraStackModelOnlyFunCodeNode:
     CATEGORY = "FunCode/Loaders"
     # Re-emit the read-only external stack when ComfyUI reuses cached downstream outputs.
     HAS_INTERMEDIATE_OUTPUT = True
-    DESCRIPTION = "按顺序应用 LoRA，仅作用于 MODEL。外接静态栈在前，内部同路径行优先。Alt 单击复选框可单独启用。"
+    DESCRIPTION = "仅作用于 MODEL。内部行可按采样进度调节强度曲线，覆盖同路径外接静态条目。Alt 单击开关可单独启用。"
     SEARCH_ALIASES = ["LoRA 栈", "LoRA栈", "模型图库", "LoRA Stack", "LoRA Loader Model Only"]
     RETURN_TYPES = ("MODEL", "STRING", "STRING")
     RETURN_NAMES = ("model", "trigger_word", "loaded_loras")
-    OUTPUT_TOOLTIPS = ("应用 LoRA 后的模型。", "本次生效的触发词。", "带相对路径和实际权重的 LoRA 标签。")
+    OUTPUT_TOOLTIPS = ("应用 LoRA 后的模型。", "已匹配的有效行触发词，含动态行。",
+                       "仅输出静态和水平线的实际权重标签。动态曲线请保存工作流以复现。")
     FUNCTION = "apply_stack"
 
     @classmethod
@@ -176,22 +203,39 @@ class LoraStackModelOnlyFunCodeNode:
     def apply_stack(self, model, lora_stack=None, stack_config="{}", unique_id=None):
         from nodes import LoraLoaderModelOnly
 
-        active, external = plan(stack_config, lora_stack)
+        feedback = {}
+        active, external = plan(stack_config, lora_stack, feedback)
         if lora_stack is not None:
             _watch_external(unique_id, external)
-        triggers, tags, unmatched = [], [], []
+        triggers, tags, unmatched, dynamic = [], [], [], []
         if active:
             _, preferred, manual = trigger_config(name for name, _, _ in active)
         for name, weight, path in active:
-            # A transient native loader doesn't retain an extra weight copy per row.
-            patched, = LoraLoaderModelOnly().load_lora_model_only(model, name, weight)
-            if _unchanged(model, patched):
+            if isinstance(weight, Curve):
+                try:
+                    from . import lora_curve_runtime as runtime
+                except (ImportError, AttributeError) as exc:
+                    raise ValueError(f"「{name}」缺少 ComfyUI 旁路接口，请更新 ComfyUI 或关闭强度曲线。") from exc
+                targets = runtime.load_targets(model, name, path)
+                matched = bool(targets)
+                if matched:
+                    dynamic.append((name, weight, targets))
+            else:
+                patched, = LoraLoaderModelOnly().load_lora_model_only(model, name, weight)
+                matched = not _unchanged(model, patched)
+                if matched:
+                    model = patched
+                    number = str(int(weight)) if weight.is_integer() else str(weight)
+                    tags.append(f"<lora:{name.rsplit('.', 1)[0]}:{number}>")
+            if not matched:
                 unmatched.append(name)
+                if name in feedback:
+                    feedback[name]["status"] = "未匹配"
                 continue
-            model = patched
             words = manual.get(name) or read_metadata(path, preferred)[0]
             triggers.extend(words)
-            number = str(int(weight)) if weight.is_integer() else str(weight)
-            tags.append(f"<lora:{name.rsplit('.', 1)[0]}:{number}>")
-        return {"ui": {"external_loras": external, "unmatched_loras": unmatched},
+        if dynamic:
+            model = runtime.attach(model, dynamic)
+        return {"ui": {"external_loras": external, "unmatched_loras": unmatched,
+                       "lora_rows": list(feedback.values())},
                 "result": (model, ", ".join(unique_words(triggers)), " ".join(tags))}

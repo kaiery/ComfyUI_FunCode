@@ -101,9 +101,10 @@ input[type=checkbox] {
 .empty { height: 100%; min-height: 36px; justify-content: center; color: var(--fc-secondary); font-size: 12px; }
 .row {
     position: relative;
-    gap: 4px;
+    /* Keep the old path budget when the curve control sits beside the weight. */
+    gap: 0;
     height: var(--row-height);
-    padding: 2px 3px 2px 0;
+    padding: 2px 1px 2px 0;
     background: color-mix(in srgb, var(--fc-control) 30%, var(--fc-node));
     border-radius: 4px;
 }
@@ -140,7 +141,7 @@ input[type=checkbox] {
 [data-action=drag]:active { cursor: grabbing; }
 .row:not(.missing) [data-action=replace],
 .row:not(.failed) [data-action=retry], .row:not(.muted) .zero { display: none; }
-.name { min-width: 0; flex: 1; margin: 0 2px; line-height: 16px; }
+.name { min-width: 0; flex: 1; margin: 0 0 0 4px; line-height: 16px; }
 .name span {
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -153,6 +154,21 @@ input[type=checkbox] {
 .missing .zero, .failed .zero { display: none; }
 .missing .name span { color: var(--fc-danger); }
 .zero { color: var(--fc-warn); font-size: 11px; }
+[data-action=curve] {
+    height: 22px;
+    width: 17px;
+    color: var(--fc-text);
+    font: 600 18px/1 "Segoe UI Symbol", sans-serif;
+}
+[data-action=curve][aria-pressed=true] {
+    width: 79px;
+    background: var(--fc-control);
+    color: var(--fc-accent);
+    border: 1px solid var(--fc-line);
+    font: 600 11px/1 "Microsoft YaHei UI", sans-serif;
+}
+[data-action=curve] svg { width: 47px; height: 18px; }
+[data-action=curve].invalid { width: 30px; color: var(--fc-danger); font-size: 12px; }
 .weight {
     flex: none;
     border-radius: 5px;
@@ -198,7 +214,8 @@ input[type=checkbox] {
     .name { font-size: 12px; }
 }
 .external { color: var(--fc-secondary); font-size: 12px; padding: 5px 10px; border-bottom: 1px solid var(--fc-line); }
-.external strong { color: var(--fc-accent); font-weight: 500; }
+.external :is(strong, summary) { color: var(--fc-accent); font-weight: 500; }
+.external summary { cursor: pointer; }
 .external .warning { color: var(--fc-warn); }
 .external div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popover {

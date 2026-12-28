@@ -2,6 +2,8 @@ import { icon, post, request } from "../model_gallery/media.js";
 import { label } from "../model_gallery/catalog.js";
 import { modal } from "../model_gallery/modal.js";
 import { withPreset } from "./state.js";
+import { curveError } from "./curve.js";
+import { decimal } from "./curve_plot.js";
 
 const order = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 const ALL = "/";  // Stored directories are relative; "" is the root directory.
@@ -23,7 +25,7 @@ export function openPresets(state, apply, onClose) {
                         <datalist id="directories"></datalist>
                         <label>预设名称<input name="name" required maxlength="80" placeholder="输入组合名称"></label>
                     </div>
-                    <p>用 / 分隔目录。只保存内部行和原始开关，不包含外接栈与 Solo 状态。</p>
+                    <p>用 / 分隔目录。保存内部行、原始开关、权重及曲线，不包含外接栈与 Solo 状态。</p>
                 </form>
                 <div id="description">
                     <h3></h3><p></p>
@@ -89,7 +91,11 @@ export function openPresets(state, apply, onClose) {
             line.innerHTML = `<span>${row.enabled ? icon("tick") : "–"}</span><span></span><b></b>`;
             line.children[1].textContent = label(row.path);
             line.title = row.path;
-            line.lastElementChild.textContent = row.weight;
+            const bad = curveError(row);
+            const range = !bad && row.curve?.enabled && row.curve.points.map(p => p[1]);
+            line.lastElementChild.textContent = bad ? "曲线无效" : range ?
+                "∿ " + decimal(Math.min(...range)) + "～" + decimal(Math.max(...range)) : row.weight;
+            if (bad) line.title = bad;
             container.append(line);
         }
     }

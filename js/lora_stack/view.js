@@ -4,13 +4,16 @@ import { button, icon, request } from "../model_gallery/media.js";
 import { baseNameFor, displayName, label } from "../model_gallery/catalog.js";
 import { normalizeHex } from "../node_colors/palette.js";
 import { openColorPanel } from "../node_colors/panel.js";
-import { changeColors } from "../node_colors/selection.js";
+import { changeCanvas } from "../node_colors/selection.js";
 import { galleryEvents, loadSettings, settings } from "../model_gallery/settings.js";
 import { openModelGallery } from "../model_gallery/gallery.js";
 import { adjust, choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
 import { FloatingPreview } from "./preview.js";
 import { openPresets } from "./presets.js";
 import { attachSort } from "./sortable.js";
+import { curveError } from "./curve.js";
+import { openCurve } from "./curve_editor.js";
+import { thumbnail, decimal } from "./curve_plot.js";
 
 const itemFor = row => ({ kind: "loras", path: row.path });
 const formatWeight = weight => Number.isInteger(weight) ? weight.toFixed(1) : String(weight);
@@ -32,6 +35,30 @@ function weightTips({ el, input }) {
     el.querySelector("[data-action=minus]").title = "减小权重 · " + tip;
     el.querySelector("[data-action=plus]").title = "增大权重 · " + tip;
     input.title = `输入权重 · 聚焦后滚轮 ±${settings.wheelStep} · 双击重置为 ${formatWeight(settings.weight)}`;
+}
+
+function showCurve(entry) {
+    const { el, row, input, curveButton } = entry;
+    if (entry.lastCurve === row.curve && entry.lastWeight === row.weight) return;
+    entry.lastCurve = row.curve;
+    entry.lastWeight = row.weight;
+    const problem = curveError(row);
+    const active = !problem && row.curve?.enabled;
+    const values = active ? row.curve.points.map(p => p[1]) : [row.weight];
+    el.classList.toggle("muted", !problem && values.every(v => v === 0));
+    el.querySelector(".weight").hidden = input.disabled = !!active;
+    curveButton.classList.toggle("invalid", !!problem);
+    curveButton.setAttribute("aria-pressed", String(!!active));
+    const span = curveButton.querySelector("span");
+    span.textContent = problem ? "修复" : active ? "曲线" : "∿";
+    const svg = curveButton.querySelector("svg");
+    svg.style.display = active ? "" : "none";
+    if (active) svg.firstElementChild.setAttribute("d", thumbnail(row.curve.points));
+    const tip = active ? ["编辑强度曲线", "起点 " + decimal(values[0]) + " · 终点 " + decimal(values.at(-1)),
+        "最小 " + decimal(Math.min(...values)) + " · 最大 " + decimal(Math.max(...values)),
+        "保留的静态权重 " + row.weight].join("\n") : "编辑强度曲线";
+    curveButton.title = problem || tip;
+    curveButton.setAttribute("aria-label", problem || tip);
 }
 
 export class StackPanel {
@@ -109,6 +136,7 @@ export class StackPanel {
     set value(data) {
         const state = parseConfig(data);
         if (JSON.stringify(state) === this.value) return;
+        this.closeCurve?.();
         this.preview.hide();
         this.state = state;
         this.render();
@@ -155,7 +183,7 @@ export class StackPanel {
             },
             onApply: hex => {
                 if ((this.colors.get(path) ?? null) === hex) return;
-                changeColors(canvas, () => {
+                changeCanvas(canvas, () => {
                     if (hex) this.colors.set(path, hex);
                     else this.colors.delete(path);
                     tint(el, hex);
@@ -167,6 +195,25 @@ export class StackPanel {
             },
         });
         anchor.setAttribute("aria-expanded", "true");
+    }
+
+    editCurve(entry) {
+        const canvas = app.canvas, graph = canvas?.graph;
+        if (!graph || canvas.read_only || canvas.selectOnly) return;
+        this.preview.hide();
+        this.closeColors?.();
+        this.closeCurve?.();
+        const { row, path, el } = entry;
+        this.editing = row;
+        this.closeCurve = openCurve(this.state, row, el.querySelector(".name span").textContent, curve => {
+            if (canvas.graph !== graph || this.entries.get(path)?.row !== row || row.path !== path ||
+                JSON.stringify(curve) === JSON.stringify(row.curve)) return;
+            changeCanvas(canvas, () => {
+                if (curve === undefined) delete row.curve;
+                else row.curve = curve;
+                this.commit();
+            });
+        }, () => { this.closeCurve = this.editing = null; });
     }
 
     remove(path) {
@@ -222,7 +269,7 @@ export class StackPanel {
                 const source = info.manualBase ? "手动设置" : info.base ? "来自模型元数据" : "由一级目录推断";
                 el.querySelector(".name").title = `${path}\n基础模型 ${base}（${source}）`;
             }
-            if (el.matches(":hover")) this.hover(entry);
+            if (el.matches(":hover") && !entry.curveButton.matches(":hover")) this.hover(entry);
         } catch (err) {
             if (abort.signal.aborted) return;
             showName(entry);
@@ -232,7 +279,7 @@ export class StackPanel {
     }
 
     hover(entry) {
-        if (!entry.info || this.closeColors || this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
+        if (!entry.info || this.closeColors || this.closeCurve || this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
         this.preview.schedule(entry.el, itemFor(entry), entry.info, this.version);
     }
 
@@ -248,6 +295,8 @@ export class StackPanel {
                 <button data-action="replace">缺失 · 重新定位</button>
                 <button data-action="retry">读取失败 · 重试</button>
             </div>
+            <button data-action="curve" aria-haspopup="dialog"><svg viewBox="0 0 56 18" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span></span></button>
             <div class="weight">
                 ${button("minus", "left", "减小权重")}
                 <input type="number" min="-100" max="100" step="any" aria-label="模型权重">
@@ -262,12 +311,13 @@ export class StackPanel {
         color.setAttribute("aria-expanded", "false");
         const check = el.querySelector("input[type=checkbox]");
         const input = el.querySelector("input[type=number]");
-        const entry = { el, path, check, input };
+        const entry = { el, path, check, input, curveButton: el.querySelector("[data-action=curve]") };
         weightTips(entry);
         showName(entry);
         // A click or weight change hides the preview without leaving the row.
         el.onpointerenter = el.onpointermove = el.onpointerup = event => {
-            if (event.pointerType !== "touch" && !event.buttons) this.hover(entry);
+            if (event.target.closest("[data-action=curve]")) this.preview.hide();
+            else if (event.pointerType !== "touch" && !event.buttons) this.hover(entry);
         };
         el.onpointerleave = () => this.preview.hide();
         check.onclick = event => {
@@ -275,14 +325,14 @@ export class StackPanel {
             this.commit();
         };
         input.oninput = () => {
-            if (Number.isFinite(input.valueAsNumber) && input.validity.valid) {
+            if (!input.disabled && Number.isFinite(input.valueAsNumber) && input.validity.valid) {
                 entry.row.weight = input.valueAsNumber;
                 this.commit();
             }
         };
         input.onblur = () => { input.value = formatWeight(entry.row.weight); };
         input.addEventListener("wheel", event => {
-            if (this.root.activeElement !== input || !event.deltaY || event.shiftKey || event.ctrlKey || event.metaKey) return;
+            if (input.disabled || this.root.activeElement !== input || !event.deltaY || event.shiftKey || event.ctrlKey || event.metaKey) return;
             event.preventDefault();
             const weight = adjust(entry.row.weight, -Math.sign(event.deltaY), event, settings);
             input.value = formatWeight(weight);
@@ -294,6 +344,7 @@ export class StackPanel {
             if (event.key === "Enter" || event.key === "Escape") input.blur();
         };
         input.ondblclick = () => {
+            if (input.disabled) return;
             entry.row.weight = settings.weight;
             input.value = formatWeight(settings.weight);
             this.commit();
@@ -304,11 +355,13 @@ export class StackPanel {
             const action = control.dataset.action;
             const row = entry.row;
             if (action === "minus" || action === "plus") {
+                if (input.disabled) return;
                 row.weight = adjust(row.weight, action === "plus" ? 1 : -1, event, settings);
             } else if (action === "remove") return this.remove(row.path);
             else if (action === "replace") return this.open(row.path);
             else if (action === "retry") return this.fetchInfo(entry);
             else if (action === "color") return this.openColors(entry, control);
+            else if (action === "curve") return this.editCurve(entry);
             else return;
             this.commit();
         };
@@ -317,6 +370,7 @@ export class StackPanel {
     }
 
     drop(entry) {
+        if (this.editing === entry.row) this.closeCurve?.();
         this.closeColors?.();
         this.colors.delete(entry.path);
         entry.abort?.abort();
@@ -326,6 +380,7 @@ export class StackPanel {
 
     render() {
         const { rows, solo } = this.state;
+        if (this.editing && !rows.includes(this.editing)) this.closeCurve?.();
         const count = rows.filter(row => enabled(this.state, row)).length;
         this.all.checked = !!rows.length && count === rows.length;
         this.all.indeterminate = count > 0 && count < rows.length;
@@ -343,16 +398,46 @@ export class StackPanel {
             entry.check.checked = enabled(this.state, row);
             entry.el.classList.toggle("off", !entry.check.checked);
             entry.el.classList.toggle("soloed", solo === row.path);
-            entry.el.classList.toggle("muted", !row.weight);
+            showCurve(entry);
             if (this.root.activeElement !== entry.input) entry.input.value = formatWeight(row.weight);
             if (entry.el !== next) this.list.insertBefore(entry.el, next);
             next = entry.el.nextElementSibling;
         }
     }
 
-    showExternal(rows, unmatched = []) {
+    showFailure(message) {
+        const line = document.createElement("div");
+        line.className = "warning";
+        line.textContent = line.title = "上次加载失败 · " + message;
+        this.external.replaceChildren(line);
+        this.external.hidden = false;
+    }
+
+    showExternal(rows, unmatched = [], feedback = []) {
         this.external.replaceChildren();
-        this.external.hidden = !rows?.length && !unmatched.length;
+        const hasCurves = feedback.some(r => r.mode !== "静态");
+        this.external.hidden = !rows?.length && !unmatched.length && !hasCurves;
+        if (hasCurves) {
+            const details = document.createElement("details");
+            const heading = document.createElement("summary");
+            heading.textContent = "上次运行 · 内部栈 " + feedback.length + " 行（配置范围）";
+            details.open = feedback.length <= 3;
+            details.append(heading);
+            this.external.append(details);
+            for (const { path, mode, low, high, status } of feedback) {
+                const line = document.createElement("div");
+                const range = low === high ? decimal(low) : decimal(low) + " ～ " + decimal(high);
+                line.textContent = [status, mode, range, path].join(" · ");
+                line.title = line.textContent;
+                details.append(line);
+            }
+            if (feedback.some(r => r.mode === "动态" && r.status === "已挂载")) {
+                const warning = document.createElement("div");
+                warning.className = "warning";
+                warning.textContent = warning.title = "动态曲线未写入标签，请保存工作流以复现";
+                this.external.append(warning);
+            }
+        }
         for (const path of unmatched) {
             const line = document.createElement("div");
             line.className = "warning";
@@ -376,6 +461,7 @@ export class StackPanel {
 
     dispose() {
         this.events.abort();
+        this.closeCurve?.();
         this.closePresets?.();
         this.closeGallery?.();
         this.cancelSort();

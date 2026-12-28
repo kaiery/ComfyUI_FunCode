@@ -9,7 +9,7 @@
   - **Checkpoint Loader FunCode** 从图库选择完整 Checkpoint，输出 MODEL、CLIP 和 VAE。
   - **Diffusion Model Loader FunCode** 选择独立扩散模型，使用原生权重精度选项，输出 MODEL。
   - **Embedding Selector FunCode** 选择嵌入文件，输出可直接拼接到提示词的 `embedding:相对路径`。
-  - **LoRA Stack Model Only FunCode** 从模型图库选择 LoRA，按列表顺序应用到 MODEL，输出触发词和已加载标签。
+  - **LoRA Stack Model Only FunCode** 从图库选择 LoRA，逐行设置固定权重或采样强度曲线，输出 MODEL、触发词和固定权重标签。
 - **FunCode/Utils**
   - **Memory Manager FunCode** 查看显存和内存，手动卸载模型或清除执行缓存。
   - **Memory Cleanup FunCode** 串入工作流，收到上游数据后清理资源并原样输出。
@@ -70,6 +70,10 @@
 ### LoRA Stack Model Only FunCode
 
 把基础模型接到 `model`，点击「选择 LoRA」，在图库中点卡片再点「使用」。可以连续添加多个模型。列表支持拖动排序、开关和调权，按住 Alt 点击开关可单独试用某一行。可选的 `lora_stack` 接收外部静态栈，同路径时以面板设置为准。
+
+点击权重旁的 **∿**，选择「淡入」「淡出」「中间增强」等预设，或拖动控制点，点「应用」后排队。曲线按采样进度直接指定 MODEL 强度。取消勾选「启用强度曲线」再应用即可恢复原静态权重。动态行会提供触发词，`loaded_loras` 仅列出固定值和非零水平线。**请保存工作流以复现曲线。**
+
+打开[单行淡入](workflows/LoRA_Curve_Single_FunCode.json)或[双行交替](workflows/LoRA_Curve_Multi_FunCode.json)，选一个含 CLIP、VAE 的完整 Checkpoint，再逐行点「缺失 · 重新定位」选择匹配的本地 LoRA。
 
 鼠标移到列表行上，点击行末的调色盘设置底色。同类 LoRA 可从「最近使用」选择同色。颜色随节点保存在工作流中，点「恢复默认」可单独清除当前行的颜色。
 

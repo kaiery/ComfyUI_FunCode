@@ -10,6 +10,7 @@ from uuid import uuid4
 import folder_paths
 
 from .model_catalog import extensions, linked, path_key, relative_name
+from .lora_curve import validate_curve, validate_points
 
 DEFAULTS = {
     "weight": 1, "step": 0.5, "shiftStep": 0.1, "ctrlStep": 0.01, "wheelStep": 0.05,
@@ -244,8 +245,10 @@ def preset_record(data, delete=False):
             if len(path) > 2048 or Path(path).suffix.lower() not in extensions("loras") or path_key(path) in seen:
                 raise ValueError("预设含重复或无效的 LoRA 路径。")
             seen.add(path_key(path))
-            value["rows"].append(dict(path=path, weight=_number(row.get("weight"), -100, 100),
-                                      enabled=row["enabled"]))
+            saved = dict(path=path, weight=_number(row.get("weight"), -100, 100), enabled=row["enabled"])
+            if "curve" in row:
+                saved["curve"] = validate_curve(row["curve"], path)
+            value["rows"].append(saved)
     return key, value
 
 
@@ -257,4 +260,55 @@ def save_preset(user, data, delete=False):
             raise Conflict("预设已不存在，请重新读取。")
         _check(revision, data.get("revision"))
         saved = _put(db, user, "preset", key, value)
+    return dict(value, revision=saved) if value else None
+
+
+def curves(user):
+    with _connection() as db:
+        if not db:
+            return []
+        return [dict(json.loads(data), revision=revision) for revision, data in db.execute(
+            "SELECT revision, data FROM records WHERE owner=? AND section='curve' ORDER BY key", (user,))]
+
+
+def _curve_name(raw):
+    name = text(raw, 80)
+    if not name or any(ord(char) < 32 for char in name):
+        raise ValueError("请输入不含控制字符的曲线预设名。")
+    return name
+
+
+def curve_record(data):
+    if not isinstance(data, dict):
+        raise ValueError("曲线预设格式无效。")
+    name = _curve_name(data.get("name"))
+    points = validate_points(data.get("points"), name)
+    models = data.get("models", [])
+    if not isinstance(models, list):
+        raise ValueError("曲线常用模型列表无效。")
+    paths = {}
+    for model in models:
+        path = relative_name(model)
+        key = path_key(path)
+        if len(path) > 2048 or Path(path).suffix.lower() not in extensions("loras") or key in paths:
+            raise ValueError("常用模型路径重复或格式无效。")
+        paths[key] = path
+    # Associations share the record revision. Renaming and deleting cannot
+    # leave dangling links. Applying a preset only copies its points.
+    return name.casefold(), dict(name=name, points=points, models=list(paths.values()))
+
+
+def save_curve(user, data, delete=False):
+    old_key = _curve_name(data.get("previous", data.get("name"))).casefold()
+    key, value = (old_key, None) if delete else curve_record(data)
+    with _connection(True) as db:
+        revision, _ = _record(db, user, "curve", old_key)
+        _check(revision, data.get("revision"))
+        if (delete or old_key != key) and not revision:
+            raise Conflict("曲线预设已不存在，请重新读取。")
+        if old_key != key:
+            if _record(db, user, "curve", key)[0]:
+                raise Conflict("已有同名曲线，请选择其他名称。")
+            _put(db, user, "curve", old_key, None)
+        saved = _put(db, user, "curve", key, value)
     return dict(value, revision=saved) if value else None

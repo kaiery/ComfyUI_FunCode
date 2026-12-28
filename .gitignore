@@ -61,6 +61,10 @@ pip-delete-this-directory.txt
 !/tests/text_compare.test.cjs
 !/tests/text_compare.browser.test.cjs
 !/tests/test_lora_stack.py
+!/tests/test_lora_curve.py
+!/tests/lora_curve_cases.json
+!/tests/lora_curve.test.cjs
+!/tests/lora_curve.browser.test.cjs
 !/tests/test_lora_gallery.py
 !/tests/test_model_materials.py
 !/tests/lora_gallery.browser.test.cjs

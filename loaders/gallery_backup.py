@@ -10,18 +10,19 @@ from .lora_metadata import unique_words
 from .model_catalog import extensions
 
 FORMAT = "FunCode.ModelGallery"
-VERSION = 1
+VERSION = 2
 MAX_BYTES = 16 * 1024 * 1024
-SECTIONS = ("models", "favorites", "presets", "settings")
+LEGACY_SECTIONS = ("models", "favorites", "presets", "settings")
+SECTIONS = (*LEGACY_SECTIONS, "curves")
 
 
 def export_data(user):
-    result = dict(format=FORMAT, version=VERSION, models=[], favorites=[], presets=[], settings=None)
+    result = dict(format=FORMAT, version=VERSION, models=[], favorites=[], presets=[], settings=None, curves=[])
     with store._connection() as db:
         if db:
             rows = db.execute("""SELECT section, key, data FROM records WHERE
                 (owner='' AND section IN ('model','settings')) OR
-                (owner=? AND section IN ('favorite','preset')) ORDER BY section, key""", (user,))
+                (owner=? AND section IN ('favorite','preset','curve')) ORDER BY section, key""", (user,))
             for section, key, data in rows:
                 if section == "model":
                     result["models"].append(dict(path=key, fields=json.loads(data)))
@@ -30,7 +31,11 @@ def export_data(user):
                 elif section == "favorite":
                     result["favorites"].append(key)
                 else:
-                    result["presets"].append(json.loads(data))
+                    result[section + "s"].append(json.loads(data))
+    # Keep static-only exports readable by older installations.
+    if not result["curves"] and not any("curve" in row for p in result["presets"] for row in p["rows"]):
+        result.pop("curves")
+        result["version"] = 1
     encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(encoded) > MAX_BYTES:
         raise ValueError("备份超过 16 MiB，请停机后备份完整数据库。")
@@ -71,8 +76,9 @@ def _fields(key, fields):
 
 def _records(data, user):
     if (not isinstance(data, dict) or data.get("format") != FORMAT
-            or type(data.get("version")) is not int or data["version"] != VERSION
-            or data.keys() != {"format", "version", *SECTIONS}
+            or type(data.get("version")) is not int or data["version"] not in (1, VERSION)
+            or data.keys() != {"format", "version", *(LEGACY_SECTIONS if data["version"] == 1 else SECTIONS)}
+            or not isinstance(data.get("curves", []), list)
             or any(not isinstance(data[k], list) for k in ("models", "favorites", "presets"))):
         raise ValueError("请选择受支持的 FunCode 模型库 JSON 备份。")
     for item in data["models"]:
@@ -86,9 +92,14 @@ def _records(data, user):
         if not isinstance(item, dict):
             raise ValueError("预设记录格式错误。")
         key, value = store.preset_record(item)
-        if item != value:
+        if item != value or (data["version"] == 1 and any("curve" in row for row in value["rows"])):
             raise ValueError("预设字段无效。")
         yield (user, "preset", key), value
+    for item in data.get("curves", []):
+        key, value = store.curve_record(item)
+        if item != value:
+            raise ValueError("曲线预设字段无效。")
+        yield (user, "curve", key), value
     if data["settings"] is not None:
         store.validate_settings(data["settings"])
         yield ("", "settings", ""), data["settings"]

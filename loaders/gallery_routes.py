@@ -72,6 +72,8 @@ def _read(action, query, user):
         return web.json_response({**store.settings(), "cache": _cache_info(), "defaults": store.DEFAULTS})
     if action == "presets":
         return web.json_response(dict(presets=store.presets(user), caseInsensitive=path_key("A") == "a"))
+    if action == "curves":
+        return web.json_response(dict(curves=store.curves(user), caseInsensitive=path_key("A") == "a"))
     if action == "list":
         result = list_models(query.get("tab"), query.get("kind"))
         store.decorate(result["items"], user)
@@ -185,6 +187,8 @@ def _post(action, data, user):
         return web.json_response(dict(settings=values, revision=revision))
     if action in ("preset", "delete-preset"):
         return web.json_response(dict(preset=store.save_preset(user, data, action == "delete-preset")))
+    if action in ("curve", "delete-curve"):
+        return web.json_response(dict(curve=store.save_curve(user, data, action == "delete-curve")))
     kind, name = data.get("kind"), data.get("path")
     model = resolve_model(kind, name)
     if action == "favorite":
@@ -203,13 +207,14 @@ def register_gallery_routes(server):
               "backup": transfers, "preview-import": transfers, "import": transfers}
     routes = server.routes
 
-    @routes.get("/funcode/models/{action:list|thumbnail|info|details|video|settings|presets|backup}")
-    @routes.post("/funcode/models/{action:favorite|edit|settings|preset|delete-preset|clear-cache|bases|index|preview-import|import}")
+    @routes.get("/funcode/models/{action:list|thumbnail|info|details|video|settings|presets|curves|backup}")
+    @routes.post("/funcode/models/{action:favorite|edit|settings|preset|delete-preset|curve|delete-curve|clear-cache|bases|index|preview-import|import}")
     async def request_model(request):
         action = request.match_info["action"]
         try:
             user = server.user_manager.get_request_user_id(request) if action in (
-                "list", "favorite", "presets", "preset", "delete-preset", "backup", "preview-import", "import") else ""
+                "list", "favorite", "presets", "preset", "delete-preset", "curves", "curve", "delete-curve",
+                "backup", "preview-import", "import") else ""
             if request.method == "POST":
                 if request.content_type != "application/json":
                     return web.json_response({"error": "需要 JSON 请求。"}, status=415)

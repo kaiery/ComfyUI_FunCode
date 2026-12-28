@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 import { StackPanel } from "./lora_stack/view.js";
 import { addGalleryWidget } from "./model_gallery/panel.js";
 
@@ -63,10 +64,15 @@ app.registerExtension({
             else delete data.properties.funcode_lora_colors;
             return result;
         };
+        api.addEventListener("execution_error", ({ detail }) => {
+            if (detail?.node_type !== TYPE || String(detail.node_id) !== String(node.id) || !node.graph) return;
+            panel.showFailure(detail.exception_message || "请检查 LoRA 路径及曲线配置");
+            fit();
+        }, { signal: panel.events.signal });
         const executed = node.onExecuted;
         node.onExecuted = function (output) {
             const result = executed?.apply(this, arguments);
-            panel.showExternal(output?.external_loras, output?.unmatched_loras);
+            panel.showExternal(output?.external_loras, output?.unmatched_loras, output?.lora_rows);
             fit();
             return result;
         };

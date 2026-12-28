@@ -55,6 +55,17 @@ def write_browser_examples(root):
     shutil.copyfile(root / "embeddings" / EMBEDDING, tokens / "With space.safetensors")
 
 
+def write_curve_examples(root):
+    # Two of the disposable gallery entries also target the sample checkpoint.
+    from safetensors.torch import save_file
+    for number in (118, 119):
+        target = root / "loras" / "Set" / f"Style {number}.safetensors"
+        key = "lora_unet_input_blocks_1_1_transformer_blocks_0_attn1_to_q"
+        save_file({key + ".lora_up.weight": torch.full((320, 1), .001),
+                   key + ".lora_down.weight": torch.ones((1, 320))}, str(target),
+                  metadata={"modelspec.trigger_phrase": f"Style {number}"})
+
+
 if __name__ == "__main__":
     import sys
     from comfy.cli_args import args
@@ -66,3 +77,4 @@ if __name__ == "__main__":
     create_fixtures(base)
     write_picker_models(base / "models")
     write_browser_examples(base / "models")
+    write_curve_examples(base / "models")

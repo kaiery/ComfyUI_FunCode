@@ -1,0 +1,85 @@
+dialog.curve {
+    width: min(740px, 96vw);
+    font-variant-numeric: tabular-nums;
+}
+.curve #heading { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.curve .body { padding: 15px 20px; }
+.curve .message { overflow-wrap: anywhere; max-height: 18dvh; overflow-y: auto; }
+.curve-tools, .curve-tools label {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.curve-tools label { gap: 6px; }
+.curve-tools :is(button, input:not([type=checkbox]), select) {
+    padding: 0 10px;
+    height: 30px;
+    width: auto;
+    max-width: 100%;
+}
+.curve-tools input[type=number] { width: 100px; padding-right: 2px; }
+.curve-tools :disabled { opacity: .6; }
+.curve-tools input:invalid { color: var(--fc-danger); }
+#curve-head label { cursor: pointer; font-weight: 600; }
+#baseline, #summary { color: var(--fc-secondary); font-size: 12px; }
+#curve-path { margin: 4px 0 12px; overflow-wrap: anywhere; max-height: 54px; overflow: auto; }
+#curve-head [aria-pressed=true] { color: var(--fc-accent); background: var(--fc-selected); }
+#repair { margin: 0 0 10px; }
+#repair p { color: var(--fc-danger); overflow-wrap: anywhere; margin-bottom: 8px; }
+#plot-box {
+    position: relative;
+    margin: 12px 0;
+    background: var(--fc-node);
+    border: 1px solid var(--fc-line);
+    border-radius: 7px;
+    padding: 7px;
+}
+#curve-plot {
+    display: block;
+    width: 100%;
+    height: clamp(190px, 32dvh, 310px);
+    touch-action: none;
+    cursor: crosshair;
+    user-select: none;
+}
+#curve-plot text { font-size: 11px; fill: var(--fc-secondary); }
+#curve-plot line { stroke: color-mix(in srgb, var(--fc-text) 15%, transparent); }
+#curve-plot .zero-axis { stroke: var(--fc-secondary); }
+#curve-plot path { stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+#curve-plot .guide { stroke: var(--fc-secondary); stroke-dasharray: 3 4; pointer-events: none; }
+#curve-plot circle { fill: var(--fc-node); stroke: var(--fc-accent); stroke-width: 2.5; cursor: grab; }
+#curve-plot circle.selected { fill: var(--fc-accent); stroke: var(--fc-text); }
+#curve-plot circle:hover { stroke-width: 4; }
+#plot-box.inactive path { opacity: .55; }
+#cursor { position: absolute; right: 16px; top: 5px; font-size: 12px; color: var(--fc-accent); pointer-events: none; }
+#point-tools { justify-content: space-between; }
+#gesture, #sampling-note { line-height: 1.5; }
+#curve-library { border-top: 1px solid var(--fc-line); padding-top: 10px; margin-top: 12px; }
+#curve-library summary { cursor: pointer; font-weight: 600; }
+#curve-library .curve-tools { margin-top: 8px; }
+#curve-library :is(select,input) { flex: 1 1 146px; }
+#curve-confirm span { overflow-wrap: anywhere; flex: 1; color: var(--fc-warn); }
+#legend { max-height: 170px; overflow-y: auto; scrollbar-width: thin; }
+#legend label {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 16px 30px 1fr auto 68px;
+    cursor: pointer;
+    min-height: 28px;
+}
+#legend span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#legend output { text-align: right; }
+#legend svg { width: 30px; }
+#legend label:hover { background: var(--fc-hover); }
+@media (max-width: 540px) {
+    .curve .body { padding: 10px; }
+    .curve-tools { gap: 6px; }
+    .curve-tools :is(button,select) { padding: 0 6px; }
+    .curve-tools .spacer { display: none; }
+    .curve header, .curve footer { padding: 9px 12px; }
+    #point-tools { justify-content: flex-start; }
+    #legend label { grid-template-columns: 16px 30px 1fr 62px; }
+    #legend small { grid-row: 2; grid-column: 3 / 5; }
+}

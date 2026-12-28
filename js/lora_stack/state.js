@@ -4,6 +4,8 @@ export function parseConfig(value) {
         path: row.path.replaceAll("\\", "/"),
         weight: Number(row.weight ?? 1),
         enabled: row.enabled !== false,
+        // Keep malformed input available for explicit repair in the editor.
+        ...(Object.hasOwn(row, "curve") ? { curve: structuredClone(row.curve) } : {}),
     }));
     return { rows, solo: data.solo?.replaceAll("\\", "/") ?? null };
 }
