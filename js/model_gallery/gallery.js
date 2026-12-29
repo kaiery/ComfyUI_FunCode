@@ -1,3 +1,4 @@
+import { app } from "../../../scripts/app.js";
 import { branches, directoryTree, filterModels, keyOf, modelText } from "./catalog.js";
 import { button, copyText, icon, mediaUrl, post, request } from "./media.js";
 import { ModelGrid } from "./model_card.js";
@@ -30,7 +31,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
         <link rel="stylesheet" href="${new URL("./gallery.css", import.meta.url).href}">
-        <dialog aria-label="模型库">
+        <dialog aria-label="模型库" hidden>
             <header>
                 <strong>模型库</strong>
                 <nav>${Object.entries(tabs).map(([key, name]) => `<button data-tab="${key}">${name}</button>`).join("")}</nav>
@@ -467,8 +468,30 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
     };
     dialog.addEventListener("keydown", event => event.stopPropagation());
     dialog.addEventListener("wheel", event => event.stopPropagation());
+    // Shadow DOM stylesheets do not block paint. Keep the dialog closed until
+    // gallery.css and its imported theme have sized and colored the SVG icons.
+    const css = get("link");
+    const { signal } = lifetime;
+    function cancelPending(event) {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+    }
+    // Until showModal takes focus the picker still stops bubbling key events.
+    document.addEventListener("keydown", cancelPending, { capture: true, signal });
+    css.addEventListener("load", () => {
+        document.removeEventListener("keydown", cancelPending, true);
+        dialog.hidden = false;
+        dialog.showModal();
+        load(initialTab);
+    }, { signal });
+    css.addEventListener("error", () => {
+        close();
+        app.extensionManager.toast.add({
+            severity: "error", summary: "模型库样式加载失败", detail: "请刷新页面后重试", life: 4000,
+        });
+    }, { signal });
     document.body.append(host);
-    dialog.showModal();
-    load(initialTab);
     return close;
 }

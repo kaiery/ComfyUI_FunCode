@@ -141,6 +141,39 @@ for (const vue of [false, true]) {
         const steps = [];
         const step = (name, fn) => steps.push([name, fn]);
 
+        step("gallery waits for its stylesheet, supports early Escape and recovers from a failed load", async () => {
+            const css = "**/model_gallery/gallery.css*";
+            const icon = gallery.locator(".search svg");
+            for (const action of ["cancel", "error", "open"]) {
+                let release;
+                const gate = new Promise(resolve => { release = resolve; });
+                await page.route(css, async route => {
+                    await gate;
+                    return action === "error" ? route.abort() : route.continue();
+                }, { times: 1 });
+                const pending = page.waitForRequest(css);
+                await open(1);
+                await pending;
+                try {
+                    await frame();
+                    assert.equal(await icon.count(), 1);
+                    assert.equal(await icon.isVisible(), false);
+                    assert.equal(await gallery.locator("dialog:modal").count(), 0);
+                    if (action === "cancel") await escape();
+                } finally {
+                    release();
+                }
+                if (action === "open") {
+                    await icon.waitFor();
+                    assert.equal((await icon.boundingBox()).width, 17);
+                    await card(1).waitFor();
+                    await escape();
+                } else {
+                    await closed();
+                }
+            }
+        });
+
         step("empty socketless pickers, correct initial tab, only matching models, cancel and Escape", async () => {
             await page.waitForFunction(() => {
                 const hosts = [...document.querySelectorAll(".funcode-model-picker")];
