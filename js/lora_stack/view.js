@@ -420,7 +420,13 @@ export class StackPanel {
         if (hasCurves) {
             const details = document.createElement("details");
             const heading = document.createElement("summary");
-            heading.textContent = "上次运行 · 内部栈 " + feedback.length + " 行（配置范围）";
+            const active = feedback.filter(r => r.mode === "动态" && r.status === "已挂载").length;
+            if (active) {
+                heading.className = "curve-active";
+                heading.textContent = "上次运行 · " + active + " 条 LoRA 强度曲线已生效";
+            } else {
+                heading.textContent = "上次运行 · 内部栈 " + feedback.length + " 行（配置范围）";
+            }
             details.open = feedback.length <= 3;
             details.append(heading);
             this.external.append(details);
@@ -430,12 +436,6 @@ export class StackPanel {
                 line.textContent = [status, mode, range, path].join(" · ");
                 line.title = line.textContent;
                 details.append(line);
-            }
-            if (feedback.some(r => r.mode === "动态" && r.status === "已挂载")) {
-                const warning = document.createElement("div");
-                warning.className = "warning";
-                warning.textContent = warning.title = "动态曲线未写入标签，请保存工作流以复现";
-                this.external.append(warning);
             }
         }
         for (const path of unmatched) {

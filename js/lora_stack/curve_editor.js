@@ -34,7 +34,7 @@ const markup = `
     </div>
     <p id="gesture">拖动调节，双击空白处加点，右键或 Delete 删除内点。方向键微调 0.1% 或 0.01。</p>
     <div id="legend" hidden></div>
-    <p id="sampling-note">按模型噪声水平取值，少步采样可能跳过较短区间。动态曲线请保存工作流以复现。</p>
+    <p id="sampling-note">按模型噪声水平取值，少步采样可能跳过较短区间。</p>
     ${libraryMarkup}`;
 
 let localCopy;

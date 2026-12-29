@@ -37,7 +37,14 @@ export function bindPanelNavigation(section, preview, content, rows) {
         // Use the canvas's own zoom anchor, speed and navigation settings.
         app.canvas?.canvas?.dispatchEvent(new WheelEvent("wheel", event));
     }, { passive: false });
-    for (const name of ["pointerdown", "mousedown", "pointerup", "click", "dblclick", "keydown"]) {
+    section.addEventListener("keydown", event => {
+        // Let ComfyUI handle its queue shortcuts, including Shift for queue front.
+        // Keep editing and row navigation keys inside the widget.
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey &&
+            !event.isComposing && !event.defaultPrevented) return;
+        event.stopPropagation();
+    });
+    for (const name of ["pointerdown", "mousedown", "pointerup", "click", "dblclick"]) {
         section.addEventListener(name, event => {
             if (name === "pointerdown") preview.hide();
             event.stopPropagation();

@@ -216,6 +216,7 @@ input[type=checkbox] {
 .external { color: var(--fc-secondary); font-size: 12px; padding: 5px 10px; border-bottom: 1px solid var(--fc-line); }
 .external :is(strong, summary) { color: var(--fc-accent); font-weight: 500; }
 .external summary { cursor: pointer; }
+.external summary.curve-active { color: color-mix(in srgb, var(--fc-success) 65%, var(--fc-text)); }
 .external .warning { color: var(--fc-warn); }
 .external div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popover {

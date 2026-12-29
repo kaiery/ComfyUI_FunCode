@@ -69,13 +69,29 @@ app.registerExtension({
             panel.showFailure(detail.exception_message || "请检查 LoRA 路径及曲线配置");
             fit();
         }, { signal: panel.events.signal });
+        let lastOutput;
+        const showOutput = output => {
+            lastOutput = output;
+            panel.showExternal(output?.external_loras, output?.unmatched_loras, output?.lora_rows);
+            fit();
+        };
         const executed = node.onExecuted;
         node.onExecuted = function (output) {
             const result = executed?.apply(this, arguments);
-            panel.showExternal(output?.external_loras, output?.unmatched_loras, output?.lora_rows);
-            fit();
+            showOutput(output);
             return result;
         };
+        // Fast jobs can emit "executed" before ComfyUI associates the queue
+        // response with this workflow. Only fill in a missed node callback.
+        api.addEventListener("executed", ({ detail }) => {
+            if (!detail?.workflow_id || String(detail.node) !== String(node.id) ||
+                !Array.isArray(detail.output?.lora_rows)) return;
+            queueMicrotask(() => {
+                const graph = app.rootGraph ?? app.graph;
+                if (graph && node.graph === graph && graph.id === detail.workflow_id &&
+                    detail.output !== lastOutput) showOutput(detail.output);
+            });
+        }, { signal: panel.events.signal });
         const connections = node.onConnectionsChange;
         node.onConnectionsChange = function (type, index) {
             const result = connections?.apply(this, arguments);

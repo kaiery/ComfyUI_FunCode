@@ -156,7 +156,7 @@ class LoraStackModelOnlyFunCodeNode:
     RETURN_TYPES = ("MODEL", "STRING", "STRING")
     RETURN_NAMES = ("model", "trigger_word", "loaded_loras")
     OUTPUT_TOOLTIPS = ("应用 LoRA 后的模型。", "已匹配的有效行触发词，含动态行。",
-                       "仅输出静态和水平线的实际权重标签。动态曲线请保存工作流以复现。")
+                       "仅输出静态权重和非零水平线的标签。")
     FUNCTION = "apply_stack"
 
     @classmethod

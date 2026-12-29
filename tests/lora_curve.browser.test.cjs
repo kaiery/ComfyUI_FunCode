@@ -11,8 +11,12 @@ async function execute(output) {
         body: JSON.stringify({ prompt: output }) });
     const data = await response.json();
     assert.ok(data.prompt_id, JSON.stringify(data));
+    return waitForJob(data.prompt_id);
+}
+
+async function waitForJob(id) {
     for (let i = 0; i < 200; i++) {
-        const job = (await (await fetch(url + "/api/history/" + data.prompt_id)).json())[data.prompt_id];
+        const job = (await (await fetch(url + "/api/history/" + id)).json())[id];
         if (job) {
             assert.equal(job.status.status_str, "success", JSON.stringify(job.status));
             return { result: job.outputs[3], rows: job.outputs[2], outputs: job.outputs, cached: job.status.messages.find(([event]) =>
@@ -95,6 +99,7 @@ for (const vue of [false, true]) {
         const history = await page.evaluate(() => tracker.undoQueue.length);
         await edit(0);
         assert.equal(await field("enable").isChecked(), false);
+        assert.doesNotMatch(await field("sampling-note").textContent(), /保存工作流/);
         await click("enable");
         assert.equal(await field("strength").inputValue(), "0.8");
         await field("shape").selectOption("middle");
@@ -125,8 +130,83 @@ for (const vue of [false, true]) {
         assert.ok(Math.abs(job.result.steps[1][0][0] - .4) < 1e-6);
         assert.match(job.rows.lora_rows[0].status, /已挂载/);
         await page.evaluate(out => stack().onExecuted(out), job.rows);
-        assert.match(await host.locator(".external").textContent(), /动态曲线未写入标签/);
+        const feedback = host.locator(".external");
+        const heading = feedback.locator("summary");
+        assert.equal(await heading.textContent(), "上次运行 · 1 条 LoRA 强度曲线已生效");
+        assert.equal(await feedback.locator(".warning").count(), 0);
+        assert.doesNotMatch(await feedback.textContent(), /标签|保存工作流/);
         await shot("stack", host);
+        await t.test("early results refresh only this workflow and never render twice", async () => {
+            const checks = await page.evaluate(async output => {
+                const { api } = await import("/scripts/api.js");
+                const id = editor.graph.id;
+                const host = panel().external;
+                const emit = async (workflow_id, node, output) => {
+                    api.dispatchCustomEvent("executed", { workflow_id, node, output, prompt_id: crypto.randomUUID() });
+                    await Promise.resolve();
+                };
+                const empty = { lora_rows: [] };
+                const first = host.firstElementChild;
+                await emit(crypto.randomUUID(), "2", empty);
+                await emit(undefined, "2", empty);
+                await emit(id, "3", empty);
+                const isolated = host.firstElementChild === first;
+                await emit(id, "2", empty);
+                const cleared = host.hidden;
+                await emit(id, "2", output);
+                const restored = !!host.querySelector(".curve-active");
+                const next = { ...output };
+                stack().onExecuted(next);
+                const rendered = host.firstElementChild;
+                await emit(id, "2", next);
+                return { isolated, cleared, restored, once: host.firstElementChild === rendered };
+            }, job.rows);
+            assert.deepEqual(checks, { isolated: true, cleared: true, restored: true, once: true });
+        });
+        await t.test("focused stack controls pass queue shortcuts to ComfyUI once, dialogs keep their keys", async () => {
+            const isPrompt = r => r.method() === "POST" && r.url().endsWith("/api/prompt");
+            const submissions = [];
+            const track = r => { if (isPrompt(r)) submissions.push(r.postDataJSON()); };
+            page.on("request", track);
+            let expected = 0;
+            async function queue(front = false) {
+                const [response] = await Promise.all([
+                    page.waitForResponse(r => isPrompt(r.request())),
+                    page.keyboard.press(front ? "Control+Shift+Enter" : "Control+Enter"),
+                ]);
+                const { prompt_id } = await response.json();
+                assert.ok(prompt_id);
+                const queued = await waitForJob(prompt_id);
+                assert.deepEqual(queued.result.steps, job.result.steps);
+                assert.equal(submissions.length, ++expected);
+                const body = submissions.at(-1);
+                assert.equal(!!body.front, front);
+                assert.deepEqual(JSON.parse(body.prompt[2].inputs.stack_config), saved.config);
+            }
+            try {
+                await page.evaluate(() => panel().showExternal(null));
+                await rows.first().locator(".name").click();
+                await queue();
+                await feedback.locator(".curve-active").waitFor();
+                await heading.click();
+                await queue();
+                await rows.first().locator("input[type=checkbox]").focus();
+                await queue(true);
+                await rows.nth(1).locator(".weight input").click();
+                await queue();
+                await edit(0);
+                await field("strength").focus();
+                await page.keyboard.press("Control+Enter");
+                await escape();
+                await dialog.waitFor({ state: "detached" });
+                await rows.first().locator("[data-action=curve]").focus();
+                await queue();
+                assert.equal(await dialog.count(), 0);
+                assert.deepEqual((await read()).config, saved.config);
+            } finally {
+                page.off("request", track);
+            }
+        });
         await edit(1);
         await page.evaluate(() => {
             window.validClip = window.clip;
@@ -171,6 +251,23 @@ for (const vue of [false, true]) {
         const queued = await execute(second.output);
         assert.ok(!queued.cached?.includes("2"));
         assert.ok(Math.abs(queued.result.steps[1][0][0] - 1.3) < 1e-6);
+        await t.test("the summary counts only mounted dynamic rows and keeps real warnings", async () => {
+            const show = data => page.evaluate(out => stack().onExecuted(out), data);
+            await show(queued.rows);
+            assert.equal(await heading.textContent(), "上次运行 · 2 条 LoRA 强度曲线已生效");
+            const [active, disabled] = queued.rows.lora_rows;
+            const skipped = { ...disabled, status: "Solo 排除" };
+            const flat = { ...active, mode: "水平线", low: .8, high: .8 };
+            const miss = { ...disabled, status: "未匹配" };
+            const mixed = { lora_rows: [active, skipped, flat, miss], unmatched_loras: [miss.path] };
+            await show(mixed);
+            assert.equal(await heading.textContent(), "上次运行 · 1 条 LoRA 强度曲线已生效");
+            assert.match(await feedback.locator(".warning").textContent(), /未匹配到权重/);
+            await show({ ...mixed, lora_rows: [skipped, flat, miss] });
+            assert.doesNotMatch(await feedback.textContent(), /已生效/);
+            assert.equal(await feedback.locator(".curve-active").count(), 0);
+            await show(queued.rows);
+        });
         const cached = await execute((await read()).output);
         assert.ok(cached.cached.includes("2"));
         await edit(0);
