@@ -1,0 +1,38 @@
+/* Keep wrapping, tab stops and baselines identical on both layers. */
+.comfy-multiline-input:is(.funcode-comment-input, .funcode-comment-ink) {
+    padding: 8px 10px;
+    border-radius: 5px;
+    font-size: max(13px, var(--comfy-textarea-font-size, 13px));
+    line-height: 1.55;
+    tab-size: 4;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+.comfy-multiline-input.funcode-comment-ink {
+    display: none;
+    position: absolute;
+    box-sizing: content-box;
+    pointer-events: none;
+    user-select: none;
+    overflow: hidden;
+    background: transparent !important;
+}
+
+@supports selector(textarea:has(+ div)) and (-webkit-text-fill-color: transparent) {
+    @media (forced-colors: none) {
+        .funcode-comment-input:has(+ .funcode-comment-ink:not(:empty)) {
+            -webkit-text-fill-color: transparent;
+            caret-color: currentColor;
+        }
+        .funcode-comment-input:has(+ .funcode-comment-ink:not(:empty))::selection {
+            background-color: color-mix(in srgb, Highlight 25%, transparent);
+        }
+        textarea + .funcode-comment-ink:not(:empty) {
+            display: block;
+        }
+        .funcode-comment-ink span {
+            color: color-mix(in srgb, var(--success, #189764) 74%, currentColor);
+        }
+    }
+}
