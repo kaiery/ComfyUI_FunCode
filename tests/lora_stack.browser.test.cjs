@@ -2,6 +2,7 @@
 // The included example uses a tiny CPU MODEL source in place of its UNETLoader for execution.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { queuePreviews } = require("./lora_queue.cjs");
 const example = require("../workflows/LoRA_Stack_Model_Only_FunCode.json");
 const url = process.env.FUNCODE_TEST_LORA_URL;
 const type = "LoraStackModelOnlyFunCodeNode";
@@ -663,30 +664,14 @@ for (const vue of [false, true]) {
                 const source = editor.graph._nodes.find(n => n.comfyClass === "FunCodeTinySource");
                 source.connect(1, stackNode(), 1);
             });
-            const run = async (tags, checkTriggers = false) => {
-                await page.evaluate(async () => {
-                    window.outputs = {};
-                    for (const i of [3, 4]) {
-                        const node = editor.graph.getNodeById(i);
-                        const executed = node.onExecuted;
-                        node.onExecuted = function (data) {
-                            window.outputs[i] = data.text[0];
-                            return executed?.apply(this, arguments);
-                        };
-                    }
-                    await editor.queuePrompt(0, 1);
-                });
-                // PreviewAny nodes can finish in either order.
-                await page.waitForFunction(({ tags, checkTriggers }) =>
-                    window.outputs[4] === tags && (!checkTriggers || window.outputs[3] !== undefined),
-                    { tags, checkTriggers });
-            };
-            await run("<lora:B/Clip:1> <lora:A/子目录/晚霞 v1.1:1> <lora:A/Blue:-0.35>", true);
-            assert.equal(await page.evaluate(() => outputs[3]), "light, Clip, 晚霞 v1.1, Blue");
+            const outputs = await queuePreviews(page, [3, 4]);
+            assert.equal(outputs[4], "<lora:B/Clip:1> <lora:A/子目录/晚霞 v1.1:1> <lora:A/Blue:-0.35>");
+            assert.equal(outputs[3], "light, Clip, 晚霞 v1.1, Blue");
             await host.locator(".external").waitFor();
             assert.match(await host.locator(".external").textContent(), /内部覆盖/);
             await rows.first().locator("[data-action=remove]").click();
-            await run("<lora:B/Clip:-0.25> <lora:A/子目录/晚霞 v1.1:1> <lora:A/Blue:-0.35>");
+            assert.equal((await queuePreviews(page, [4]))[4],
+                "<lora:B/Clip:-0.25> <lora:A/子目录/晚霞 v1.1:1> <lora:A/Blue:-0.35>");
             await page.evaluate(() => stackNode().disconnectInput(1));
             assert.equal(await host.locator(".external").isVisible(), false);
         });

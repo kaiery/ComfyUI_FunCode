@@ -95,7 +95,8 @@ app.registerExtension({
         const connections = node.onConnectionsChange;
         node.onConnectionsChange = function (type, index) {
             const result = connections?.apply(this, arguments);
-            if (type === 1 && this.inputs[index]?.name === "lora_stack" && !panel.external.hidden) {
+            if (type === 1 && this.inputs[index]?.name === "lora_stack" &&
+                (!panel.external.hidden || !panel.runToggle.hidden)) {
                 panel.showExternal(null);
                 fit();
             }

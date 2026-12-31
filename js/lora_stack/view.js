@@ -7,6 +7,7 @@ import { openColorPanel } from "../node_colors/panel.js";
 import { changeCanvas } from "../node_colors/selection.js";
 import { galleryEvents, loadSettings, settings } from "../model_gallery/settings.js";
 import { openModelGallery } from "../model_gallery/gallery.js";
+import { openEditor } from "../model_gallery/editor.js";
 import { adjust, choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
 import { FloatingPreview } from "./preview.js";
 import { openPresets } from "./presets.js";
@@ -28,6 +29,7 @@ function showName({ el, path, check }, alias) {
     const name = alias ? path.slice(0, path.lastIndexOf("/") + 1) + alias : label(path);
     el.querySelector(".name span").textContent = name;
     check.setAttribute("aria-label", "启用 " + name);
+    el.querySelector("[data-action=edit]").setAttribute("aria-label", "编辑模型 " + name);
 }
 
 function weightTips({ el, input }) {
@@ -50,7 +52,8 @@ function showCurve(entry) {
     curveButton.classList.toggle("invalid", !!problem);
     curveButton.setAttribute("aria-pressed", String(!!active));
     const span = curveButton.querySelector("span");
-    span.textContent = problem ? "修复" : active ? "曲线" : "∿";
+    span.textContent = problem ? "修复" : active ? "" : "∿";
+    span.hidden = !!active;
     const svg = curveButton.querySelector("svg");
     svg.style.display = active ? "" : "none";
     if (active) svg.firstElementChild.setAttribute("d", thumbnail(row.curve.points));
@@ -78,11 +81,15 @@ export class StackPanel {
                     <label title="全部启用或禁用"><input type="checkbox" aria-label="全部启用或禁用">
                         <span class="count"></span> 已启用</label>
                     <button class="solo" hidden title="退出单独启用，恢复原开关">Solo ×</button>
+                    <button type="button" class="run-toggle" hidden aria-expanded="false" aria-controls="run-details">
+                        ${icon("right")}<span></span>
+                    </button>
                     <button class="presets" title="保存、追加或覆盖 LoRA 组合">${icon("folder")}预设</button>
                     <button class="open">${icon("gallery")}选择 LoRA</button>
                 </header>
                 <div class="content" tabindex="0" aria-label="LoRA 列表">
                     <div class="external" hidden></div>
+                    <div id="run-details" hidden></div>
                     <div class="rows"></div>
                     <div class="empty">从模型库添加 LoRA</div>
                 </div>
@@ -91,6 +98,9 @@ export class StackPanel {
         this.content = root.querySelector(".content");
         this.list = root.querySelector(".rows");
         this.external = root.querySelector(".external");
+        this.runToggle = root.querySelector(".run-toggle");
+        this.runDetails = root.querySelector("#run-details");
+        this.runToggle.onclick = () => this.setRunOpen(this.runDetails.hidden);
         this.all = root.querySelector("header input");
         this.all.onchange = () => {
             this.state.solo = null;
@@ -197,6 +207,16 @@ export class StackPanel {
         anchor.setAttribute("aria-expanded", "true");
     }
 
+    editModel(entry) {
+        if (this.closeEditor) return;
+        this.preview.hide();
+        this.closeColors?.();
+        this.editorEntry = entry;
+        this.closeEditor = openEditor(itemFor(entry), () => {
+            this.closeEditor = this.editorEntry = null;
+        });
+    }
+
     editCurve(entry) {
         const canvas = app.canvas, graph = canvas?.graph;
         if (!graph || canvas.read_only || canvas.selectOnly) return;
@@ -269,7 +289,7 @@ export class StackPanel {
                 const source = info.manualBase ? "手动设置" : info.base ? "来自模型元数据" : "由一级目录推断";
                 el.querySelector(".name").title = `${path}\n基础模型 ${base}（${source}）`;
             }
-            if (el.matches(":hover") && !entry.curveButton.matches(":hover")) this.hover(entry);
+            if (el.matches(":hover") && !el.querySelector(".row-tools:hover")) this.hover(entry);
         } catch (err) {
             if (abort.signal.aborted) return;
             showName(entry);
@@ -279,7 +299,8 @@ export class StackPanel {
     }
 
     hover(entry) {
-        if (!entry.info || this.closeColors || this.closeCurve || this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
+        if (!entry.info || this.closeColors || this.closeCurve || this.closeEditor ||
+            this.preview.row === entry.el || this.list.querySelector(".dragging")) return;
         this.preview.schedule(entry.el, itemFor(entry), entry.info, this.version);
     }
 
@@ -295,8 +316,11 @@ export class StackPanel {
                 <button data-action="replace">缺失 · 重新定位</button>
                 <button data-action="retry">读取失败 · 重试</button>
             </div>
-            <button data-action="curve" aria-haspopup="dialog"><svg viewBox="0 0 56 18" aria-hidden="true">
-                <path fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span></span></button>
+            <div class="row-tools">
+                ${button("edit", "edit", "编辑模型与浏览示例")}
+                <button data-action="curve" aria-haspopup="dialog"><svg viewBox="0 0 56 18" aria-hidden="true">
+                    <path fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span></span></button>
+            </div>
             <div class="weight">
                 ${button("minus", "left", "减小权重")}
                 <input type="number" min="-100" max="100" step="any" aria-label="模型权重">
@@ -307,6 +331,7 @@ export class StackPanel {
                 ${button("remove", "close", "从列表移除")}
             </div>`;
         const color = el.querySelector("[data-action=color]");
+        el.querySelector("[data-action=edit]").setAttribute("aria-haspopup", "dialog");
         color.setAttribute("aria-haspopup", "dialog");
         color.setAttribute("aria-expanded", "false");
         const check = el.querySelector("input[type=checkbox]");
@@ -316,7 +341,7 @@ export class StackPanel {
         showName(entry);
         // A click or weight change hides the preview without leaving the row.
         el.onpointerenter = el.onpointermove = el.onpointerup = event => {
-            if (event.target.closest("[data-action=curve]")) this.preview.hide();
+            if (event.target.closest(".row-tools")) this.preview.hide();
             else if (event.pointerType !== "touch" && !event.buttons) this.hover(entry);
         };
         el.onpointerleave = () => this.preview.hide();
@@ -361,6 +386,7 @@ export class StackPanel {
             else if (action === "replace") return this.open(row.path);
             else if (action === "retry") return this.fetchInfo(entry);
             else if (action === "color") return this.openColors(entry, control);
+            else if (action === "edit") return this.editModel(entry);
             else if (action === "curve") return this.editCurve(entry);
             else return;
             this.commit();
@@ -370,6 +396,7 @@ export class StackPanel {
     }
 
     drop(entry) {
+        if (this.editorEntry === entry) this.closeEditor();
         if (this.editing === entry.row) this.closeCurve?.();
         this.closeColors?.();
         this.colors.delete(entry.path);
@@ -406,6 +433,7 @@ export class StackPanel {
     }
 
     showFailure(message) {
+        this.showRun([]);
         const line = document.createElement("div");
         line.className = "warning";
         line.textContent = line.title = "上次加载失败 · " + message;
@@ -413,31 +441,38 @@ export class StackPanel {
         this.external.hidden = false;
     }
 
-    showExternal(rows, unmatched = [], feedback = []) {
-        this.external.replaceChildren();
-        const hasCurves = feedback.some(r => r.mode !== "静态");
-        this.external.hidden = !rows?.length && !unmatched.length && !hasCurves;
-        if (hasCurves) {
-            const details = document.createElement("details");
-            const heading = document.createElement("summary");
-            const active = feedback.filter(r => r.mode === "动态" && r.status === "已挂载").length;
-            if (active) {
-                heading.className = "curve-active";
-                heading.textContent = "上次运行 · " + active + " 条 LoRA 强度曲线已生效";
-            } else {
-                heading.textContent = "上次运行 · 内部栈 " + feedback.length + " 行（配置范围）";
-            }
-            details.open = feedback.length <= 3;
-            details.append(heading);
-            this.external.append(details);
-            for (const { path, mode, low, high, status } of feedback) {
-                const line = document.createElement("div");
-                const range = low === high ? decimal(low) : decimal(low) + " ～ " + decimal(high);
-                line.textContent = [status, mode, range, path].join(" · ");
-                line.title = line.textContent;
-                details.append(line);
-            }
+    setRunOpen(open) {
+        if (open === !this.runDetails.hidden) return;
+        if (open) this.listScroll = this.content.scrollTop;
+        this.runDetails.hidden = !open;
+        this.runToggle.setAttribute("aria-expanded", String(open));
+        this.content.scrollTop = open ? this.external.offsetHeight : this.listScroll;
+    }
+
+    showRun(feedback) {
+        const { runToggle, runDetails } = this;
+        this.setRunOpen(false);
+        runDetails.replaceChildren();
+        runToggle.hidden = !feedback.some(r => r.mode !== "静态");
+        const active = feedback.filter(r => r.mode === "动态" && r.status === "已挂载").length;
+        runToggle.classList.toggle("curve-active", active > 0);
+        if (runToggle.hidden) return;
+        runToggle.querySelector("span").textContent = active ? active + " 条曲线已生效" : "运行详情";
+        runToggle.title = active ? "上次运行 · " + active + " 条 LoRA 强度曲线已生效" : "上次运行 · 内部栈详情";
+        runToggle.setAttribute("aria-label", runToggle.title);
+        for (const { path, mode, low, high, status } of feedback) {
+            const line = document.createElement("div");
+            const range = low === high ? decimal(low) : decimal(low) + " ～ " + decimal(high);
+            line.textContent = [status, mode, range, path].join(" · ");
+            line.title = line.textContent;
+            runDetails.append(line);
         }
+    }
+
+    showExternal(rows, unmatched = [], feedback = []) {
+        this.showRun(feedback);
+        this.external.replaceChildren();
+        this.external.hidden = !rows?.length && !unmatched.length;
         for (const path of unmatched) {
             const line = document.createElement("div");
             line.className = "warning";

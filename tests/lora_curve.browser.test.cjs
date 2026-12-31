@@ -129,18 +129,49 @@ for (const vue of [false, true]) {
         assert.ok(job.result.words[0].includes("Blue"));
         assert.ok(Math.abs(job.result.steps[1][0][0] - .4) < 1e-6);
         assert.match(job.rows.lora_rows[0].status, /已挂载/);
-        await page.evaluate(out => stack().onExecuted(out), job.rows);
         const feedback = host.locator(".external");
-        const heading = feedback.locator("summary");
-        assert.equal(await heading.textContent(), "上次运行 · 1 条 LoRA 强度曲线已生效");
+        const toggle = host.locator("header .run-toggle");
+        const details = host.locator("#run-details");
+        const layout = () => page.evaluate(() => {
+            const root = panel().root;
+            return [stack().size[1], root.querySelector(".row").offsetTop, root.querySelector("header").offsetHeight];
+        });
+        const originalLayout = await layout();
+        await page.evaluate(out => stack().onExecuted(out), job.rows);
+        assert.equal(await toggle.getAttribute("title"), "上次运行 · 1 条 LoRA 强度曲线已生效");
+        assert.equal(await toggle.innerText(), "1 条曲线已生效");
+        assert.equal(await details.isVisible(), false);
+        assert.equal(await feedback.isVisible(), false);
+        assert.deepEqual(await layout(), originalLayout);
         assert.equal(await feedback.locator(".warning").count(), 0);
-        assert.doesNotMatch(await feedback.textContent(), /标签|保存工作流/);
+        assert.doesNotMatch(await details.textContent(), /标签|保存工作流/);
         await shot("stack", host);
+        await t.test("run details only take space on request, including repeated executions", async () => {
+            await toggle.click();
+            assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+            assert.equal(await details.isVisible(), true);
+            assert.equal(await details.locator("div").count(), job.rows.lora_rows.length);
+            assert.match(await details.innerText(), /已挂载 · 动态 · 0 ～ 0.8/);
+            await toggle.click();
+            assert.deepEqual(await layout(), originalLayout);
+            await page.evaluate(() => {
+                panel().content.style.maxHeight = "42px";
+                panel().content.scrollTop = 36;
+            });
+            await toggle.click();
+            assert.equal(await page.evaluate(() => panel().content.scrollTop), 0);
+            await page.evaluate(out => stack().onExecuted(out), job.rows);
+            assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+            assert.equal(await details.isVisible(), false);
+            assert.equal(await page.evaluate(() => panel().content.scrollTop), 36);
+            await page.evaluate(() => panel().content.style.removeProperty("max-height"));
+            assert.deepEqual(await layout(), originalLayout);
+        });
         await t.test("early results refresh only this workflow and never render twice", async () => {
             const checks = await page.evaluate(async output => {
                 const { api } = await import("/scripts/api.js");
                 const id = editor.graph.id;
-                const host = panel().external;
+                const host = panel().runDetails;
                 const emit = async (workflow_id, node, output) => {
                     api.dispatchCustomEvent("executed", { workflow_id, node, output, prompt_id: crypto.randomUUID() });
                     await Promise.resolve();
@@ -152,9 +183,9 @@ for (const vue of [false, true]) {
                 await emit(id, "3", empty);
                 const isolated = host.firstElementChild === first;
                 await emit(id, "2", empty);
-                const cleared = host.hidden;
+                const cleared = panel().runToggle.hidden && !host.firstElementChild;
                 await emit(id, "2", output);
-                const restored = !!host.querySelector(".curve-active");
+                const restored = !panel().runToggle.hidden && host.hidden && !!host.firstElementChild;
                 const next = { ...output };
                 stack().onExecuted(next);
                 const rendered = host.firstElementChild;
@@ -187,8 +218,8 @@ for (const vue of [false, true]) {
                 await page.evaluate(() => panel().showExternal(null));
                 await rows.first().locator(".name").click();
                 await queue();
-                await feedback.locator(".curve-active").waitFor();
-                await heading.click();
+                await toggle.waitFor();
+                await toggle.click();
                 await queue();
                 await rows.first().locator("input[type=checkbox]").focus();
                 await queue(true);
@@ -236,6 +267,45 @@ for (const vue of [false, true]) {
         assert.equal(after.rows[1].enabled, false);
         assert.equal(after.rows[1].curve.points[1][1], -.4);
         assert.equal(after.rows[0].curve.points[1][1], .8);
+        await t.test("the pencil opens the exact model without changing curves or stack settings", async () => {
+            const model = page.locator("dialog.editor");
+            const pencil = i => rows.nth(i).locator("[data-action=edit]");
+            const alias = model.locator("[name=alias]");
+            const openModel = async i => {
+                await pencil(i).click();
+                await model.locator("#file-name").waitFor();
+                assert.equal(await model.locator(".file").getAttribute("title"), paths[i]);
+                assert.equal(await page.locator(".funcode-model-gallery, .funcode-lora-preview, dialog.curve").count(), 0);
+            };
+            for (const i of [0, 1]) {
+                const graph = rows.nth(i).locator("[data-action=curve]");
+                assert.equal((await graph.textContent()).trim(), "");
+                assert.match(await graph.getAttribute("aria-label"), /编辑强度曲线/);
+                const left = await pencil(i).boundingBox(), right = await graph.boundingBox();
+                assert.ok(left.x + left.width <= right.x && right.x + right.width - left.x <= 80);
+            }
+            await shot("row-tools", host);
+            await openModel(1); // Disabled, same filename as row 0 in another directory.
+            await escape();
+            await model.waitFor({ state: "detached" });
+            await openModel(0);
+            assert.equal(await model.locator("#position").textContent(), "1 / 4");
+            await model.locator("[data-action=next]").click();
+            assert.equal(await model.locator("#position").textContent(), "2 / 4");
+            const original = await alias.inputValue();
+            const saveName = async name => {
+                await alias.fill(name);
+                await model.locator("#save").click();
+                await model.waitFor({ state: "detached" });
+                await rows.first().getByText("A/" + (name || "Blue"), { exact: true }).waitFor();
+            };
+            await saveName("行内测试");
+            await openModel(0);
+            assert.equal(await alias.inputValue(), "行内测试");
+            await saveName(original);
+            assert.deepEqual((await read()).config, after);
+            assert.deepEqual((await read()).colors, old.colors);
+        });
         await edit(2);
         await field("shape").selectOption("out");
         assert.ok(await field("apply").isDisabled());
@@ -254,18 +324,23 @@ for (const vue of [false, true]) {
         await t.test("the summary counts only mounted dynamic rows and keeps real warnings", async () => {
             const show = data => page.evaluate(out => stack().onExecuted(out), data);
             await show(queued.rows);
-            assert.equal(await heading.textContent(), "上次运行 · 2 条 LoRA 强度曲线已生效");
+            assert.equal(await toggle.getAttribute("title"), "上次运行 · 2 条 LoRA 强度曲线已生效");
             const [active, disabled] = queued.rows.lora_rows;
             const skipped = { ...disabled, status: "Solo 排除" };
             const flat = { ...active, mode: "水平线", low: .8, high: .8 };
             const miss = { ...disabled, status: "未匹配" };
             const mixed = { lora_rows: [active, skipped, flat, miss], unmatched_loras: [miss.path] };
             await show(mixed);
-            assert.equal(await heading.textContent(), "上次运行 · 1 条 LoRA 强度曲线已生效");
+            assert.equal(await toggle.getAttribute("title"), "上次运行 · 1 条 LoRA 强度曲线已生效");
+            assert.equal(await feedback.isVisible(), true);
+            assert.equal(await details.isVisible(), false);
             assert.match(await feedback.locator(".warning").textContent(), /未匹配到权重/);
             await show({ ...mixed, lora_rows: [skipped, flat, miss] });
-            assert.doesNotMatch(await feedback.textContent(), /已生效/);
-            assert.equal(await feedback.locator(".curve-active").count(), 0);
+            assert.equal(await toggle.innerText(), "运行详情");
+            assert.equal(await host.locator(".curve-active").count(), 0);
+            await page.evaluate(() => panel().showFailure("测试失败"));
+            assert.equal(await toggle.isVisible(), false);
+            assert.match(await feedback.innerText(), /上次加载失败/);
             await show(queued.rows);
         });
         const cached = await execute((await read()).output);

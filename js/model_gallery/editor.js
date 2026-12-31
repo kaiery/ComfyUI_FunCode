@@ -181,7 +181,7 @@ export function openEditor(model, onClose, onSaved) {
         const result = await post("edit", { ...values, kind, path, cover, revision: data.revision }, signal);
         if (signal.aborted) return;
         ui.close();
-        onSaved(result.fields, data.automatic);
+        onSaved?.(result.fields, data.automatic);
         galleryEvents.dispatchEvent(new CustomEvent("model", { detail: { kind, path } }));
     }, load);
     load();

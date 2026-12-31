@@ -1,6 +1,7 @@
 // Run sequentially with lora_stack.browser.test.cjs, only on a disposable CPU test instance.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { queuePreviews } = require("./lora_queue.cjs");
 const example = require("../workflows/LoRA_Stack_Model_Only_FunCode.json");
 const url = process.env.FUNCODE_TEST_LORA_URL;
 const type = "LoraStackModelOnlyFunCodeNode";
@@ -93,12 +94,6 @@ for (const vue of [false, true]) {
             source.pos = [90, 150];
             editor.graph.add(source);
             source.connect(0, stackNode(), 0);
-            const node = editor.graph.getNodeById(3);
-            const executed = node.onExecuted;
-            node.onExecuted = function (data) {
-                window.triggers = data.text[0];
-                return executed?.apply(this, arguments);
-            };
         }, { example, type });
         const host = page.locator(".funcode-lora-stack");
         const rows = host.locator(".row"), gallery = page.locator(".funcode-model-gallery");
@@ -119,8 +114,7 @@ for (const vue of [false, true]) {
         };
         const read = () => page.evaluate(() => JSON.parse(stackNode().widgets[0].value));
         const run = async words => {
-            await page.evaluate(async () => { window.triggers = undefined; await editor.queuePrompt(0, 1); });
-            await page.waitForFunction(words => window.triggers === words, words, { timeout: 10000 });
+            assert.equal((await queuePreviews(page, [3]))[3], words);
         };
         const shot = async (suffix, target = modal.locator("dialog")) => {
             if (process.env.FUNCODE_SCREENSHOTS) {
@@ -184,6 +178,17 @@ for (const vue of [false, true]) {
             await close();
             assert.equal((await read()).rows[0].weight, 0.7);
             await rows.getByText("Set/Studio Palette · Violet", { exact: true }).waitFor();
+            await rows.first().locator("[data-action=edit]").click();
+            await modal.locator("#profile h2").waitFor();
+            assert.equal(await gallery.count(), 0);
+            assert.equal(await modal.locator("#profile h2").textContent(), "Studio Palette");
+            await modal.locator("[data-panel=examples]").click();
+            assert.match(await modal.locator("#examples").textContent(), /violet sky/);
+            await modal.locator("[data-panel=edit]").click();
+            await field("alias").fill("取消本次编辑");
+            await esc();
+            await modal.waitFor({ state: "detached" });
+            assert.equal(await rows.first().locator(".name span").textContent(), "Set/Studio Palette · Violet");
             await run("oceanmist");
             await open();
             await gallery.locator("input[type=search]").fill("Style 007");

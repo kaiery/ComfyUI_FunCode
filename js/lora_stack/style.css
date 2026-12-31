@@ -65,11 +65,25 @@ input[type=checkbox] {
     cursor: pointer;
 }
 .solo { background: color-mix(in srgb, var(--fc-warn) 14%, var(--fc-node)); color: var(--fc-warn); padding: 0 6px; font-size: 12px; }
+.run-toggle { font-size: 12px; gap: 1px; padding: 0 2px; }
+.run-toggle.curve-active { color: color-mix(in srgb, var(--fc-success) 65%, var(--fc-text)); }
+.run-toggle svg { width: 14px; height: 14px; }
+.run-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
 .presets { margin-left: auto; height: 24px; padding: 0 5px; gap: 5px; font-size: 12px; color: var(--fc-text); }
 .presets svg { width: 14px; }
+@container (max-width: 475px) {
+    .solo:not([hidden]) + .run-toggle span { display: none; }
+}
+@container (max-width: 440px) {
+    .run-toggle:not([hidden]) + .presets { font-size: 0; gap: 0; }
+}
 @container (max-width: 405px) {
     header { gap: 4px; padding: 0 6px; }
     .presets { font-size: 0; gap: 0; }
+}
+@container (max-width: 395px) {
+    .run-toggle span { display: none; }
+    .run-toggle:not([hidden]) ~ .open { padding: 0 5px; }
 }
 .open {
     --button-bg: color-mix(in srgb, var(--fc-primary) 55%, #102a4b);
@@ -154,18 +168,27 @@ input[type=checkbox] {
 .missing .zero, .failed .zero { display: none; }
 .missing .name span { color: var(--fc-danger); }
 .zero { color: var(--fc-warn); font-size: 11px; }
+.row-tools { display: flex; flex-direction: column; align-items: center; }
+.row-tools button { height: 17px; }
+[data-action=edit] { width: 17px; }
+[data-action=edit] svg { width: 13px; height: 13px; }
+.missing [data-action=edit] { display: none; }
 [data-action=curve] {
-    height: 22px;
     width: 17px;
     color: var(--fc-text);
     font: 600 18px/1 "Segoe UI Symbol", sans-serif;
 }
+[data-action=curve]:not(.invalid) span { transform: translateY(-.2em); }
+/* Share the original 79px thumbnail slot with the model editor. */
+.row-tools:has([aria-pressed=true]) { flex-direction: row; gap: 2px; }
+.row-tools:has([aria-pressed=true]) [data-action=edit] { width: 22px; height: 22px; }
+.row-tools:has([aria-pressed=true]) [data-action=edit] svg { width: 15px; height: 15px; }
 [data-action=curve][aria-pressed=true] {
-    width: 79px;
+    width: 55px;
+    height: 22px;
     background: var(--fc-control);
     color: var(--fc-accent);
     border: 1px solid var(--fc-line);
-    font: 600 11px/1 "Microsoft YaHei UI", sans-serif;
 }
 [data-action=curve] svg { width: 47px; height: 18px; }
 [data-action=curve].invalid { width: 30px; color: var(--fc-danger); font-size: 12px; }
@@ -213,12 +236,10 @@ input[type=checkbox] {
 @container (max-width: 450px) {
     .name { font-size: 12px; }
 }
-.external { color: var(--fc-secondary); font-size: 12px; padding: 5px 10px; border-bottom: 1px solid var(--fc-line); }
-.external :is(strong, summary) { color: var(--fc-accent); font-weight: 500; }
-.external summary { cursor: pointer; }
-.external summary.curve-active { color: color-mix(in srgb, var(--fc-success) 65%, var(--fc-text)); }
+.external, #run-details { color: var(--fc-secondary); font-size: 12px; padding: 5px 10px; border-bottom: 1px solid var(--fc-line); }
+.external strong { color: var(--fc-accent); font-weight: 500; }
 .external .warning { color: var(--fc-warn); }
-.external div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.external div, #run-details div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popover {
     width: min(347px, 96vw);
     max-height: 96vh;
