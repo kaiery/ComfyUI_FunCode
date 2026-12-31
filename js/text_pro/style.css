@@ -1,3 +1,5 @@
+@import url("../node_actions.css");
+
 /* Keep the tabs in the existing port row. Menus use viewport coordinates so
    the node's clip, zoom level and text selection cannot obscure them. */
 :is(.fc-drafts, .fc-draft-menu, .fc-draft-tip) {
@@ -6,7 +8,6 @@
     --draft-muted: color-mix(in srgb, var(--draft-fg) 73%, var(--draft-bg));
     --draft-line: color-mix(in srgb, var(--draft-fg) 18%, transparent);
     --draft-hover: color-mix(in srgb, var(--draft-fg) 10%, transparent);
-    --draft-accent: color-mix(in srgb, var(--primary, #0aa2dd) 63%, #10375e);
     color: var(--draft-fg);
     font: 13px/1.4 "Segoe UI", "Microsoft YaHei UI", sans-serif;
     box-sizing: border-box;
@@ -33,7 +34,7 @@
 }
 :is(.fc-drafts, .fc-draft-menu) :is(svg, button[hidden]) { pointer-events: none; }
 :is(.fc-drafts, .fc-draft-menu) button[hidden] { display: none; }
-:is(.fc-drafts, .fc-draft-menu) button:enabled:hover { background-color: var(--draft-hover); }
+:is(.fc-drafts, .fc-draft-menu) button:enabled:hover:not([role=tab]) { background-color: var(--draft-hover); }
 :is(.fc-drafts, .fc-draft-menu) button:disabled { opacity: .4; cursor: default; }
 :is(.fc-drafts, .fc-draft-menu) button:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
 :is(.fc-drafts, .fc-draft-menu) svg {
@@ -75,15 +76,35 @@
     touch-action: none;
 }
 .fc-draft-tabs button {
+    --tab-fill: color-mix(in srgb, var(--draft-panel, var(--component-node-background, var(--draft-bg))) 95%, black);
+    --tab-ink: var(--draft-fg);
     position: relative;
     width: var(--tab-width, 25px);
     padding: 0 2px;
-    background-color: color-mix(in srgb, var(--draft-fg) 6%, transparent);
+    font-weight: 400;
+    background-color: var(--tab-fill);
+    color: color-mix(in srgb, var(--tab-ink) 65%, var(--tab-fill));
+}
+@supports (color: contrast-color(Canvas)) {
+    .fc-draft-tabs button { --tab-ink: contrast-color(var(--tab-fill)); }
 }
 .fc-draft-tabs button[aria-selected=true] {
-    background: var(--draft-accent) !important;
-    color: #fff;
-    font-weight: 600;
+    --tab-fill: var(--fc-preview-title, var(--draft-title, var(--node-header, var(--draft-bg))));
+    color: var(--tab-ink);
+}
+.fc-draft-tabs button[aria-selected=false]:hover {
+    color: var(--tab-ink);
+    box-shadow: inset 0 0 0 1px var(--draft-line);
+}
+.fc-draft-list button[aria-current=true],
+.fc-draft-menu.rename button {
+    background: var(--fc-action-bg);
+    color: var(--fc-action-fg);
+}
+.fc-draft-list button[aria-current=true]:enabled:hover,
+.fc-draft-menu.rename button:enabled:hover {
+    background: var(--fc-action-hover-bg);
+    color: var(--fc-action-hover-fg);
 }
 .fc-draft-tabs button[data-pinned]::after {
     content: "";
@@ -95,8 +116,8 @@
     width: 3px;
     height: 3px;
 }
-.fc-draft-tabs [data-drop=before] { box-shadow: inset 2px 0 var(--primary, #189fde); }
-.fc-draft-tabs [data-drop=after] { box-shadow: inset -2px 0 var(--primary, #189fde); }
+.fc-draft-tabs [data-drop=before] { box-shadow: inset 2px 0 var(--fc-action-primary); }
+.fc-draft-tabs [data-drop=after] { box-shadow: inset -2px 0 var(--fc-action-primary); }
 @container (max-width: 145px) {
     .fc-drafts [data-action=switch] { display: none; }
     .fc-drafts button[data-action=all] { padding: 0 2px 0 0; }
@@ -159,7 +180,7 @@
     background: var(--comfy-input-bg, var(--draft-hover));
     border: 1px solid var(--draft-line);
     border-radius: 5px;
-    outline-color: var(--primary, #048fc5);
+    outline-color: var(--fc-action-primary);
     user-select: text;
 }
 .fc-draft-menu.actions { width: min(152px, 100vw - 12px); }
@@ -168,11 +189,10 @@
 .fc-draft-menu.rename { display: flex; width: min(266px, 100vw - 12px); align-items: end; gap: 6px; padding: 10px; }
 .fc-draft-menu.rename label { flex: 1; min-width: 0; }
 .fc-draft-menu.rename input { margin-top: 6px; }
-.fc-draft-menu.rename button { padding: 7px 12px; background: var(--draft-accent) !important; color: white; }
+.fc-draft-menu.rename button { padding: 7px 12px; }
 .fc-draft-list { margin: 6px 0; max-height: min(340px, 54vh); overflow-y: auto; scrollbar-width: thin; }
 .fc-draft-list > div, .fc-draft-commands { display: flex; align-items: center; }
 .fc-draft-list [data-id] { flex: 1; justify-content: start; min-width: 0; height: 32px; padding: 0 7px; gap: 9px; }
-.fc-draft-list [data-id][aria-current=true] { color: #fff; background: var(--draft-accent); }
 .fc-draft-list b { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; }
 .fc-draft-list [data-pinned] b::after { content: "·"; }
 .fc-draft-list [data-action=more] { width: 29px; height: 29px; }

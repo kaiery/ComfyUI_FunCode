@@ -85,7 +85,7 @@ export class StackPanel {
                         ${icon("right")}<span></span>
                     </button>
                     <button class="presets" title="保存、追加或覆盖 LoRA 组合">${icon("folder")}预设</button>
-                    <button class="open">${icon("gallery")}选择 LoRA</button>
+                    <button class="open" title="选择 LoRA" aria-label="选择 LoRA">${icon("gallery")}选择</button>
                 </header>
                 <div class="content" tabindex="0" aria-label="LoRA 列表">
                     <div class="external" hidden></div>

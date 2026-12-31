@@ -53,6 +53,7 @@ export function previewColors(canvas, items, option) {
                 const id = CSS.escape(String(item.id));
                 styles.push(`[data-node-id="${id}"][data-node-type] [data-part="node-frame"] {
                     background-color: ${title} !important; --node: ${body} !important;
+                    --fc-preview-title: ${title};
                 }`);
             } else {
                 override(item, "renderingColor", title, undo);
