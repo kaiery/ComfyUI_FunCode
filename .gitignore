@@ -59,7 +59,10 @@ pip-delete-this-directory.txt
 !/tests/nodes2.browser.test.cjs
 !/tests/test_text_compare.py
 !/tests/test_text_comments.py
+!/tests/text_browser.cjs
 !/tests/text_comments.browser.test.cjs
+!/tests/text_pro.test.cjs
+!/tests/text_pro.browser.test.cjs
 !/tests/text_compare.test.cjs
 !/tests/text_compare.browser.test.cjs
 !/tests/test_lora_stack.py

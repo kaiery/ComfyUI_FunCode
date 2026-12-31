@@ -5,17 +5,35 @@ from prompt import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 NAME = "TextCommentsFunCodeNode"
 Node = NODE_CLASS_MAPPINGS[NAME]
+PRO = "TextProFunCodeNode"
+ProNode = NODE_CLASS_MAPPINGS[PRO]
 
 
 class TextCommentsTests(unittest.TestCase):
     def test_multiline_string(self):
-        self.assertIn("Multiline", NODE_DISPLAY_NAME_MAPPINGS[NAME])
+        self.assertEqual(NODE_DISPLAY_NAME_MAPPINGS[NAME], "Text FunCode")
         self.assertEqual(Node.CATEGORY, "FunCode/Prompt")
         self.assertEqual(Node.RETURN_TYPES, ("STRING",))
         kind, options = Node.INPUT_TYPES()["required"]["value"]
         self.assertEqual(kind, "STRING")
         self.assertTrue(options["multiline"])
         self.assertFalse(options["dynamicPrompts"])
+
+    def test_pro_has_a_separate_identity_and_only_executes_the_current_text(self):
+        self.assertIsNot(Node, ProNode)
+        self.assertEqual(NODE_DISPLAY_NAME_MAPPINGS[PRO], "Text Pro FunCode")
+        self.assertEqual(ProNode.CATEGORY, Node.CATEGORY)
+        self.assertEqual(ProNode.RETURN_TYPES, Node.RETURN_TYPES)
+        self.assertEqual(list(ProNode.INPUT_TYPES()), ["required"])
+        self.assertEqual(list(ProNode.INPUT_TYPES()["required"]), ["value"])
+        kind, options = ProNode.INPUT_TYPES()["required"]["value"]
+        self.assertEqual(kind, "STRING")
+        self.assertTrue(options["multiline"])
+        self.assertFalse(options["dynamicPrompts"])
+        value = "// @title 近景\n保留 // 说明\n  // 隐藏\nhttps://example.com\n//文字"
+        expected = ("保留\nhttps://example.com\n//文字",)
+        self.assertEqual(getattr(ProNode(), ProNode.FUNCTION)(value=value), expected)
+        self.assertEqual(getattr(Node(), Node.FUNCTION)(value=value), expected)
 
     def test_whole_lines(self):
         run = getattr(Node(), Node.FUNCTION)

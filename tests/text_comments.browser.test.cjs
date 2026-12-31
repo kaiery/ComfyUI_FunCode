@@ -1,48 +1,18 @@
 // Opt in with an isolated ComfyUI instance. Executes a text-only workflow.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const url = process.env.FUNCODE_TEST_TEXT_COMMENTS_URL;
+const { url, openTextNode, queueText, checkCommentShortcut } = require("./text_browser.cjs");
 const type = "TextCommentsFunCodeNode";
 const sample = "照片写实风格的 Cosplay 人像，\n// 低机位低角度拍摄，摄影机位于人物大腿中部高度，镜头由下向上朝向腰腹部拍摄，双腿在画面下方充分延展，头部向画面上方自然收拢，形成明显的 foreshortening 与近大远小透视。\n远景全身人像摄影，人物位于画面正中央，从头顶发丝到双脚鞋底完整呈现。";
 
 for (const vue of [false, true]) {
     const mode = vue ? "Nodes2" : "Classic";
     test("Multiline comments · " + mode, { skip: !url }, async t => {
-        const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || "playwright-core");
-        const browser = await chromium.launch({
-            headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-        });
-        t.after(() => browser.close());
-        const page = await browser.newPage({ viewport: { width: 1440, height: 920 } });
-        const errors = [];
-        page.on("pageerror", error => errors.push(error.message));
-        page.setDefaultTimeout(8000);
-        await page.route("**/api/settings", async route => {
-            if (route.request().method() !== "GET") return route.fulfill({ json: {} });
-            const settings = await (await route.fetch()).json();
-            await route.fulfill({ json: { ...settings, "Comfy.VueNodes.Enabled": vue, "Comfy.ColorPalette": "dark" } });
-        });
-        await page.goto(url, { waitUntil: "domcontentloaded" });
-        await page.waitForFunction(type => window.app?.extensionManager?.workflow?.tabsRestored &&
-            !window.app.extensionManager.spinner && !!window.LiteGraph?.registered_node_types?.[type],
-            type, { timeout: 45000 });
-        await page.keyboard.press("Escape");
-        await page.evaluate(type => {
-            window.editor = window.comfyAPI.app.app;
-            window.source = () => editor.graph._nodes.find(n => n.comfyClass === type);
-            window.resetView = () => {
-                editor.canvas.ds.scale = 1;
-                editor.canvas.ds.offset = [0, 0];
-            };
-            editor.graph.clear();
-            resetView();
-            const node = LiteGraph.createNode(type);
-            node.pos = [360, 190];
-            editor.graph.add(node);
-        }, type);
-        const area = page.locator("textarea.funcode-comment-input");
+        const { page, area, frame, errors } = await openTextNode(t, type, vue, "dark");
         const ink = page.locator(".funcode-comment-ink");
-        const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        assert.equal(await page.evaluate(() => source().title), "Text FunCode");
+        await checkCommentShortcut(page, area);
+        assert.equal(await page.locator(".fc-drafts").count(), 0);
         await area.fill(sample);
         await ink.waitFor();
         await area.blur();
@@ -109,18 +79,21 @@ for (const vue of [false, true]) {
         await ink.waitFor();
         assert.equal(await area.inputValue(), raw);
         assert.deepEqual(await ink.locator("span").allTextContents(), ["// 567", "// 备注", "// 去掉", "// 网址"]);
-        await page.evaluate(() => {
+        const destId = await page.evaluate(() => {
             const dest = LiteGraph.createNode("TextCompareFunCodeNode");
             dest.pos = [370, 520];
             editor.graph.add(dest);
             source().connect(0, dest, 0);
             source().connect(0, dest, 1);
-            return editor.queuePrompt(0, 1);
+            return dest.id;
         });
-        const result = page.locator(".funcode-text-compare .a .pane");
-        await page.waitForFunction(() => !!document.querySelector(".funcode-text-compare")?.shadowRoot
-            ?.querySelector(".a .pane")?.textContent);
-        assert.equal(await result.textContent(), "1234\n人像\nhttps://example.com/a//b\n\n" + ordinary);
+        await area.fill(raw + "\n临时隐藏这一行");
+        await area.press("Control+End");
+        await area.press("Control+/");
+        assert.equal(await area.inputValue(), raw + "\n// 临时隐藏这一行");
+        const { outputs } = await queueText(page, () => area.press("Control+Enter"));
+        const expected = "1234\n人像\nhttps://example.com/a//b\n\n" + ordinary;
+        assert.deepEqual(outputs[destId].text_pairs, [{ a: expected, b: expected }]);
         await page.evaluate(() => editor.graph.clear());
         await ink.waitFor({ state: "detached" });
         assert.deepEqual(errors, []);

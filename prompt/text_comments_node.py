@@ -41,3 +41,10 @@ class TextCommentsFunCodeNode:
                 result.append(parts[i - 1])
             result.append(line)
         return ("".join(result),)
+
+
+class TextProFunCodeNode(TextCommentsFunCodeNode):
+    """The frontend stores other drafts in the workflow, outside the execution inputs."""
+
+    DESCRIPTION = "多页提示词草稿。只输出当前页，自动过滤 // 后带半角空格的注释。Ctrl + / 切换行注释。"
+    SEARCH_ALIASES = ["提示词草稿", "多页文本", "文本高级版", "多行文本", "文本注释", "drafts", "comments"]

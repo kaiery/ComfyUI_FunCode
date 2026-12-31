@@ -1,0 +1,61 @@
+{
+  "id": "8971cd7b-8012-4350-9731-5507a5ed84de",
+  "revision": 0,
+  "last_node_id": 2,
+  "last_link_id": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "TextProFunCodeNode",
+      "pos": [150, 210],
+      "size": [460, 243],
+      "order": 0,
+      "mode": 0,
+      "flags": {},
+      "inputs": [],
+      "outputs": [{ "name": "STRING", "type": "STRING", "links": [1] }],
+      "properties": {
+        "Node name for S&R": "TextProFunCodeNode",
+        "funcode_text_drafts": {
+          "version": 1,
+          "next": 4,
+          "current": 1,
+          "previous": 2,
+          "drafts": [
+            { "id": 1, "pinned": true },
+            {
+              "id": 2,
+              "text": "// @title 雨夜 · 车窗倒影\n// 场景\n雨夜的站台，一位身穿红风衣的旅客在等车。\n// 机位\n从列车内隔着玻璃拍摄，车窗上叠着旅客的侧脸与站台灯光。\n// 光线\n冷蓝色夜景，雨滴映出细碎的暖色光斑。"
+            },
+            {
+              "id": 3,
+              "name": "清晨 · 车票特写",
+              "text": "// 主体\n一张边角微卷的旧车票，夹在旅客的指间。\n// 机位\n微距特写，浅景深，背景是虚化的站台与缓缓驶来的列车。\n// 光线\n清晨的阳光穿过顶棚，勾勒纸张的纤维。"
+            }
+          ]
+        }
+      },
+      "widgets_values": [
+        "// @title 黄昏 · 站台全景\n// 场景\n雨后的站台，一位身穿红风衣的旅客在等车。\n// 机位\n平视远景，铁轨从画面左下方延伸到远处。 // 保留引导线\n// 光线\n夕阳穿过站台顶棚，在积水中映出金色倒影。"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "PreviewAny",
+      "pos": [700, 210],
+      "size": [370, 208],
+      "order": 1,
+      "mode": 0,
+      "flags": {},
+      "inputs": [{ "name": "source", "type": "*", "link": 1 }],
+      "outputs": [{ "name": "STRING", "type": "STRING", "links": null }],
+      "properties": { "Node name for S&R": "PreviewAny" },
+      "widgets_values": []
+    }
+  ],
+  "links": [[1, 1, 0, 2, 0, "STRING"]],
+  "groups": [],
+  "config": {},
+  "extra": { "ds": { "scale": 1, "offset": [0, 0] } },
+  "version": 0.4
+}
