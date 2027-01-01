@@ -142,6 +142,46 @@ class CurveTests(unittest.TestCase):
         out, = run(model, [.5], shape=(1, 3, 2))
         torch.testing.assert_close(out, torch.tensor([0., 0., 1., 1., 0., 0.]).expand_as(out))
 
+    def test_moss_dual_projection_export_applies_once(self):
+        prefix = "lora_unet_layers_0_proj_"
+        weights = {}
+        for i, proj in enumerate("qkv", 1):
+            weights[prefix + proj + ".lora_down.weight"] = torch.tensor([[1., 1.]])
+            weights[prefix + proj + ".lora_up.weight"] = torch.full((2, 1), float(i))
+            weights[prefix + proj + ".alpha"] = torch.tensor(.5)
+        weights[prefix + "qkv.lora_down.weight"] = torch.ones(3, 2)
+        weights[prefix + "qkv.lora_up.weight"] = torch.block_diag(
+            *(weights[prefix + proj + ".lora_up.weight"] for proj in "qkv"))
+        weights[prefix + "qkv.alpha"] = torch.tensor(1.5)
+        save_file(weights, str(self.path))
+        self.base.model.model_config.unet_config = {"image_model": "moss_image"}
+        for fused in (False, True):
+            with self.subTest(fused=fused):
+                names = ("qkv",) if fused else ("q", "k", "v")
+                layers = torch.nn.ModuleDict({name: torch.nn.Linear(2, 6 if fused else 2, bias=False)
+                                              for name in names})
+                for layer in layers.values():
+                    layer.weight.data.zero_()
+                layers.forward = lambda x: torch.cat([layer(x) for layer in layers.values()], dim=-1)
+                self.base.model.diffusion_model = layers
+                mapping = {prefix + name: f"diffusion_model.{name}.weight" for name in names}
+                if fused:
+                    for i, name in enumerate("qkv"):
+                        mapping[prefix + name] = ("diffusion_model.qkv.weight", (0, 2 * i, 2))
+                with patch.object(comfy.lora, "model_lora_keys_unet", return_value=mapping):
+                    model = apply(self.base, row())["result"][0]
+                expected = torch.tensor([1., 1., 2., 2., 3., 3.])
+                for out, strength in zip(run(model, [1., .5, 0.], shape=(1, 3, 2)), [0., .5, 1.]):
+                    torch.testing.assert_close(out, (strength * expected).expand_as(out))
+
+        for field in ("alpha", "lora_down.weight", "lora_up.weight"):
+            key = prefix + "qkv." + field
+            path = self.path.with_name(field + ".safetensors")
+            save_file({**weights, key: weights[key] + 1}, str(path))
+            with patch.object(comfy.lora, "model_lora_keys_unet", return_value=mapping):
+                with self.assertRaisesRegex(ValueError, "qkv.*不一致"):
+                    apply(self.base, row("first/" + path.name))
+
     def test_unsupported_and_unmatched(self):
         self.path.write_bytes(b"bad")
         with self.assertRaisesRegex(ValueError, f"{A}.*关闭"):

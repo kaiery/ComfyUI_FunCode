@@ -4,6 +4,7 @@ from contextvars import ContextVar
 from copy import copy
 import math
 from pickle import UnpicklingError
+import re
 
 import torch
 import comfy.lora
@@ -112,6 +113,48 @@ def _error(name, reason):
     return ValueError(f"LoRA「{name}」动态强度加载失败，{reason}。请检查模型兼容性或关闭该行强度曲线。")
 
 
+def _moss_projections(weights, mapping):
+    # Some MOSS exports carry the same update in two layouts. Comfy maps
+    # both on fused models, but only the individual projections on split ones.
+    groups = {}
+    for key in weights:
+        match = re.fullmatch(r"(lora_unet_layers_\d+_proj_)(qkv|q|k|v)\.(.+)", key)
+        if match:
+            prefix, proj, field = match.groups()
+            groups.setdefault(prefix, {}).setdefault(proj, {})[field] = weights[key]
+
+    skip = set()
+    fields = {"lora_up.weight", "lora_down.weight"}
+    for prefix, group in groups.items():
+        split = ("q", "k", "v")
+        if group.keys() != {"q", "k", "v", "qkv"}:
+            continue
+        # Leave incomplete pairs and extended adapters to normal validation.
+        if any(set(part) - {"alpha"} != fields for part in group.values()):
+            continue
+        if prefix + "qkv" in mapping:
+            redundant = split
+        elif all(prefix + proj in mapping for proj in split):
+            redundant = ("qkv",)
+        else:
+            continue
+        scales = set()
+        for proj, part in group.items():
+            up, down = part["lora_up.weight"], part["lora_down.weight"]
+            if down.ndim != 2 or up.ndim != 2 or not down.shape[0] or up.shape[1] != down.shape[0]:
+                raise ValueError(f"{prefix}{proj} 的维度或秩无效")
+            scales.add(part["alpha"].item() / down.shape[0] if "alpha" in part else 1.0)
+        fused = group["qkv"]
+        downs = [group[p]["lora_down.weight"] for p in split]
+        ups = [group[p]["lora_up.weight"] for p in split]
+        if (len(scales) != 1 or any(3 * u.shape[0] != fused["lora_up.weight"].shape[0] for u in ups)
+                or not torch.equal(fused["lora_down.weight"], torch.cat(downs))
+                or not torch.equal(fused["lora_up.weight"], torch.block_diag(*ups))):
+            raise ValueError(f"{prefix}qkv 与分开的 Q、K、V 权重或缩放不一致")
+        skip.update(f"{prefix}{proj}.{field}" for proj in redundant for field in group[proj])
+    return {k: v for k, v in weights.items() if k not in skip} if skip else weights
+
+
 def _check_coverage(weights, patches):
     # Comfy shares a loaded_keys set across many adapters. Union each set once.
     # No hits is a normal mismatch. Partial MODEL coverage would silently
@@ -143,6 +186,8 @@ def load_targets(model, name, path):
         data = comfy.utils.load_torch_file(str(path), safe_load=True)
         weights = comfy.lora_convert.convert_lora(data)
         mapping = comfy.lora.model_lora_keys_unet(base, {})
+        if base.model_config.unet_config.get("image_model") == "moss_image":
+            weights = _moss_projections(weights, mapping)
         patches = comfy.lora.load_lora(weights, mapping, log_missing=False)
         if patches and any(k.endswith(".dora_scale") and k[:-11] in mapping for k in weights):
             raise ValueError("DoRA 分解不能通过旁路动态缩放")
