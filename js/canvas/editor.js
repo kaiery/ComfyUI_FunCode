@@ -564,11 +564,15 @@ export class FunCanvas {
 
     async saveCanvas() {
         const button = this.panel.buttons.save;
+        if (button.disabled) return;
         button.disabled = true;
         try {
             const response = await this.send("save", { filename: "canvas_" + Date.now() + ".png" });
             const { path } = await response.json();
-            this.panel.notify("已保存到 input/" + path);
+            if (this.disposed) return;
+            this.panel.notify("已保存到 input/FunCodeCanvas", false, {
+                label: "查看图库", title: "input/" + path, run: () => this.panel.menus.gallery(path),
+            });
         } catch {
             this.panel.notify("保存失败，请检查连接和画布尺寸", true);
         } finally {

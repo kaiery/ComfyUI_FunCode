@@ -125,7 +125,7 @@
 }
 .fc-ce .ce-bitmap { position: absolute; left: 50%; top: 50%; transform-origin: center; }
 .fc-ce svg.ce-selection {
-    --ce-accent: #1267ea;
+    --ce-accent: #111820;
     position: absolute;
     inset: 0;
     width: 100%;
@@ -136,9 +136,19 @@
     pointer-events: none;
 }
 .fc-ce svg.ce-selection.ce-warp { --ce-accent: #e4690b; }
-.fc-ce .ce-selection .ce-halo { stroke: #fff; stroke-width: 3.5; stroke-opacity: .93; }
+/* White under the dark dashes, not transparent gaps. The SVG group cancels
+   both zoom levels so the two colours stay legible on any background. */
+.fc-ce .ce-selection .ce-halo { stroke: #fff; stroke-width: 1.65; }
+.fc-ce .ce-selection:not(.ce-warp) .ce-outline {
+    stroke-width: 1.65;
+    stroke-linecap: butt;
+    stroke-dasharray: 5 5;
+}
+.fc-ce .ce-selection.ce-warp .ce-halo { stroke-width: 3.5; stroke-opacity: .93; }
 .fc-ce .ce-selection [data-handle] rect { fill: #fff; }
-.fc-ce .ce-selection [data-hot] rect { fill: var(--ce-accent); stroke: #fff; }
+.fc-ce .ce-selection [data-handle^=m] rect { stroke-linejoin: miter; }
+.fc-ce .ce-selection [data-handle] .ce-rim { stroke: #fff; stroke-width: 3.4; }
+.fc-ce .ce-selection [data-hot] rect:not(.ce-rim) { fill: #0873ed; stroke: #fff; }
 .fc-ce .ce-selection [data-handle=mtr] circle, .fc-ce .ce-warp [data-handle] path {
     fill: var(--ce-accent);
     stroke: #fff;
@@ -211,6 +221,15 @@
     pointer-events: none;
     overflow-wrap: anywhere;
 }
+.fc-ce .ce-message:has(button) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 10px;
+    font-size: 12px;
+}
+.fc-ce .ce-message button { pointer-events: auto; font-weight: 600; height: 24px; }
 .fc-ce .ce-error { border-color: #d66851; }
 .fc-ce .ce-panel {
     padding: 7px 10px 8px 8px;
@@ -373,6 +392,36 @@
 }
 .fc-ce.ce-menu > label { height: auto; justify-content: space-between; background: transparent; }
 .fc-ce.ce-menu > strong { padding: 5px 8px; }
+.fc-ce.ce-menu-policy { width: 338px; }
+.fc-ce.ce-menu-policy > strong { padding-bottom: 0; font-size: 14px; }
+.fc-ce.ce-menu-policy small { color: var(--ce-soft); font-size: 12px; line-height: 1.5; }
+.fc-ce.ce-menu-policy > small { padding: 0 8px 6px; }
+.fc-ce.ce-menu-policy > small:last-child { padding: 9px 8px 4px; border-top: 1px solid var(--ce-rule); }
+.fc-ce.ce-menu-policy > button {
+    display: block;
+    position: relative;
+    height: auto;
+    padding: 8px 9px;
+    white-space: normal;
+    text-align: left;
+    font-weight: 600;
+}
+.fc-ce.ce-menu-policy > button small { display: block; margin-top: 3px; font-weight: 400; }
+.fc-ce.ce-menu-policy > button[aria-pressed=true] {
+    color: var(--ce-fg);
+    background: color-mix(in srgb, var(--fc-action-bg) 25%, var(--ce-bg));
+}
+.fc-ce.ce-menu-policy > button[aria-pressed=true]::after {
+    content: "";
+    position: absolute;
+    right: 13px;
+    top: 10px;
+    width: 6px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
 .fc-ce.ce-menu-help {
     display: block;
     width: 334px;
@@ -461,29 +510,106 @@
 .fc-ce.ce-dialog strong { font-size: 15px; }
 .fc-ce.ce-dialog p { margin: 14px 0; line-height: 1.6; }
 .fc-ce.ce-dialog .ce-row { justify-content: flex-end; }
-.fc-ce.ce-gallery { width: min(920px, 92vw); }
-.fc-ce.ce-gallery > button { float: right; }
-.fc-ce.ce-gallery > div {
+.fc-ce.ce-gallery[open] {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
-    clear: both;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 14px;
+    width: min(960px, 94vw);
+    height: min(600px, 88vh);
+}
+.fc-ce .ce-gallery-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fc-ce .ce-gallery-head span { font-size: 12px; color: var(--ce-soft); }
+.fc-ce .ce-gallery-head span:last-of-type { margin-left: auto; user-select: text; }
+.fc-ce .ce-gallery-status { display: grid; place-items: center; text-align: center; color: var(--ce-soft); }
+.fc-ce .ce-gallery-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    min-height: 0;
+    gap: 16px;
+}
+.fc-ce .ce-gallery-list {
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(142px, 100%), 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 8px;
+    padding: 1px 4px 1px 1px;
+}
+.fc-ce .ce-gallery-list button {
+    display: block;
+    min-width: 0;
+    height: auto;
+    padding: 4px 4px 6px;
+    background: transparent;
+    color: var(--ce-soft);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.fc-ce .ce-gallery-list button[aria-pressed=true] {
+    color: var(--ce-fg);
+    background: color-mix(in srgb, var(--fc-action-bg) 19%, var(--ce-bg));
+    box-shadow: inset 0 0 0 2px var(--fc-action-primary);
+}
+.fc-ce .ce-gallery-list img {
+    width: 100%;
+    height: 112px;
+    object-fit: contain;
+    background: var(--ce-control);
+    border-radius: 3px;
+    display: block;
+    margin-bottom: 6px;
+}
+.fc-ce .ce-gallery-preview {
+    display: grid;
+    grid-template-rows: minmax(80px, 1fr) auto auto auto;
     gap: 10px;
-    padding-top: 10px;
-    max-height: 72vh;
+    min-height: 0;
     overflow: auto;
 }
-.fc-ce.ce-gallery > div > button { display: block; height: auto; padding: 8px; overflow: hidden; text-overflow: ellipsis; }
-.fc-ce.ce-gallery img { height: 128px; width: 100%; object-fit: contain; display: block; margin-bottom: 6px; }
+.fc-ce .ce-gallery-image {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    border-radius: 6px;
+    background: var(--ce-control);
+    overflow: hidden;
+}
+.fc-ce .ce-gallery-image img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.fc-ce .ce-gallery-meta { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.fc-ce .ce-gallery-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.fc-ce .ce-gallery-meta small { margin-left: auto; flex: none; }
+.fc-ce .ce-gallery-preview small { color: var(--ce-soft); font-size: 12px; line-height: 1.5; }
+.fc-ce .ce-gallery-preview button { height: 32px; }
+@media (min-width: 481px) and (max-width: 680px) and (max-height: 449px) {
+    .fc-ce .ce-gallery-body { grid-template-columns: 150px minmax(0, 1fr); }
+}
+@media (max-width: 480px), (max-width: 680px) and (min-height: 450px) {
+    .fc-ce.ce-gallery[open] { padding: 12px; gap: 10px; }
+    .fc-ce .ce-gallery-head { flex-wrap: wrap; gap: 4px 8px; }
+    .fc-ce .ce-gallery-head button { margin-left: auto; }
+    .fc-ce .ce-gallery-head span:last-of-type { order: 1; flex-basis: 100%; }
+    .fc-ce .ce-gallery-body { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; }
+    .fc-ce .ce-gallery-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 138px; }
+    .fc-ce .ce-gallery-list img { height: 72px; }
+}
 
 @container ce (max-width: 599px) {
     .fc-ce .ce-top :is([data-action=undo], [data-action=redo], .ce-wide) { display: none; }
 }
-@container ce (max-width: 459px) {
+@container ce (max-width: 479px) {
+    .fc-ce .ce-top [data-action=gallery] svg { display: none; }
+    .fc-ce .ce-message:has(button) { top: 8px; bottom: auto; }
     .fc-ce .ce-top { gap: 4px; padding: 0 5px; font-size: 12px; }
     .fc-ce .ce-top button { padding-inline: 6px; }
     .fc-ce .ce-view span { display: none; }
 }
-@container ce (max-width: 365px) {
+@container ce (max-width: 349px) {
+    .fc-ce .ce-top [data-action=gallery] { display: none; }
+}
+@container ce (max-width: 399px) {
     .fc-ce .ce-top { padding-inline: 3px; gap: 2px; }
     .fc-ce .ce-top button { padding-inline: 4px; }
     .fc-ce .ce-top [data-action=size] svg { display: none; }

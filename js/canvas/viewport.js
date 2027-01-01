@@ -1,4 +1,5 @@
 import { SelectionOverlay, sizeControls } from "./controls.js";
+import { dragLimit, gripBehindFit } from "./drag.js";
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
@@ -20,7 +21,11 @@ export class CanvasViewport {
         this.scale = 1;
         this.x = this.y = 0;
 
+        editor.canvas.on("before:transform", ({ transform }) => {
+            if (transform.action === "drag") this.constrainDrag(transform);
+        });
         this.inlineFit = editor.panel.buttons.inlineFit;
+        editor.canvas.on("after:render", () => this.placeFit());
         stage.addEventListener("pointerdown", ev => {
             if (ev.target.closest("button")) return;
             const middle = ev.button === 1;
@@ -73,14 +78,45 @@ export class CanvasViewport {
         stage.addEventListener("pointerleave", () => this.coords.textContent = "");
         const stopPan = ev => {
             if (ev.pointerId != null && ev.pointerId !== this.pan?.id) return;
+            const movedPreview = this.pan && !this.pan.graph;
             this.pan = null;
             stage.classList.remove("ce-panning");
+            if (movedPreview) this.handles(true);
         };
         stage.addEventListener("lostpointercapture", stopPan);
         stage.addEventListener("pointercancel", stopPan);
         const { signal } = editor.events;
         window.addEventListener("keyup", ev => { if (ev.code === "Space") this.hand(false); }, { capture: true, signal });
         window.addEventListener("blur", ev => { this.hand(false); stopPan(ev); }, { signal });
+    }
+
+    visibleCanvas(image, scale) {
+        const stage = this.stage.getBoundingClientRect();
+        return {
+            left: Math.max(0, (stage.left - image.left) / scale),
+            top: Math.max(0, (stage.top - image.top) / scale),
+            right: Math.min(this.editor.canvasWidth, (stage.right - image.left) / scale),
+            bottom: Math.min(this.editor.canvasHeight, (stage.bottom - image.top) / scale),
+        };
+    }
+
+    constrainDrag(transform) {
+        // Work in canvas coordinates but leave a grab area sized in screen
+        // pixels, regardless of ComfyUI zoom or the preview's own magnification.
+        const image = this.bitmap.getBoundingClientRect();
+        const { canvasWidth: width, canvasHeight: height } = this.editor;
+        const scale = image.width / width;
+        if (!scale || !transform.actionHandler) return;
+        const view = this.visibleCanvas(image, scale);
+        if (view.left >= view.right || view.top >= view.bottom) return;
+        const canvas = { left: 0, top: 0, right: width, bottom: height };
+        const limit = dragLimit(transform.target, view, canvas, 32 / scale);
+        // Wrap this gesture only. Keep Fabric's own offsets, events and undo.
+        const drag = transform.actionHandler;
+        transform.actionHandler = (event, state, x, y) => {
+            const delta = limit(x - state.ex, y - state.ey);
+            return drag(event, state, state.ex + delta.x, state.ey + delta.y);
+        };
     }
 
     hostScale() {
@@ -171,13 +207,27 @@ export class CanvasViewport {
         if (!this.manual) this.scale = this.fitScale;
         this.bitmap.style.width = canvasWidth + "px";
         this.bitmap.style.height = canvasHeight + "px";
-        this.position();
         this.zoom.value = Number((this.scale * 100).toFixed(1)) + "%";
         this.inlineFit.hidden = this.expanded || !this.manual;
         if (!this.inlineFit.hidden) {
             this.inlineFit.firstChild.textContent = Number((this.scale / this.fitScale).toFixed(2)) + "×";
         }
+        this.position();
         this.watchScale();
+    }
+
+    placeFit() {
+        const fit = this.inlineFit;
+        if (fit.hidden) return;
+        const { canvasWidth, canvasHeight, layers } = this.editor;
+        const right = canvasWidth / 2 + (this.stage.clientWidth / 2 - this.x) / this.scale;
+        const bottom = canvasHeight / 2 + (this.stage.clientHeight / 2 - this.y) / this.scale;
+        const gap = 8 + 24 / this.hostScale();
+        const left = right - (fit.offsetWidth + gap) / this.scale;
+        const top = bottom - (fit.offsetHeight + gap) / this.scale;
+        const covered = [...layers.values()].some(obj => obj.visible && obj.evented &&
+            gripBehindFit(obj, Math.min(right, canvasWidth), Math.min(bottom, canvasHeight), left, top));
+        fit.style.bottom = covered ? "min(" + (fit.offsetHeight + gap) + "px, 100% - 32px)" : "";
     }
 
     position() {
@@ -190,6 +240,7 @@ export class CanvasViewport {
         this.y = clamp(this.y, -dy, dy);
         this.bitmap.style.transform = "translate(-50%, -50%) translate(" + this.x + "px," + this.y +
             "px) scale(" + this.scale + ")";
+        this.placeFit();
     }
 
     watchScale() {
@@ -207,9 +258,10 @@ export class CanvasViewport {
     handles(force = false) {
         const obj = this.editor.canvas.getActiveObject();
         if (!obj) return this.selection.draw(null);
-        const scale = this.bitmap.getBoundingClientRect().width / this.editor.canvasWidth;
+        const image = this.bitmap.getBoundingClientRect();
+        const scale = image.width / this.editor.canvasWidth;
         if (!scale || (!force && Math.abs(obj.cornerSize * scale - 10) < 0.01)) return;
-        sizeControls(obj, scale);
+        sizeControls(obj, scale, this.visibleCanvas(image, scale));
         // Graph zoom and switching between handle sets change only the SVG.
         this.selection.draw(obj);
     }

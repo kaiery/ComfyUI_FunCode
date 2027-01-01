@@ -59,6 +59,7 @@ pip-delete-this-directory.txt
 !/tests/video_compare.browser.test.cjs
 !/tests/nodes2.browser.test.cjs
 !/tests/canvas_editor.browser.test.cjs
+!/tests/canvas_drag.test.cjs
 !/tests/test_text_compare.py
 !/tests/test_text_comments.py
 !/tests/text_browser.cjs

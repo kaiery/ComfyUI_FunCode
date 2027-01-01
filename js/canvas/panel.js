@@ -5,6 +5,7 @@ const icons = {
     undo: "M9 5 3 11l6 6M4 11h10a5 5 0 0 1 0 10h-3",
     redo: "m15 5 6 6-6 6m5-6H10a5 5 0 0 0 0 10h3",
     expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
+    pictures: "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm-1 13 5-5 4 4 4-5 5 6M14 8a1.25 1.25 0 1 1-2.5 0A1.25 1.25 0 1 1 14 8Z",
     help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 0 1 6 0c0 2.4-3 2.3-3 4.5M12 17h.01",
     up: "M12 20V4M5 11l7-7 7 7", down: "M12 4v16m-7-7 7 7 7-7",
     more: "M5 12h.1M12 12h.1M19 12h.1",
@@ -43,15 +44,16 @@ function markup() {
     return `
     <div class="ce-top">
         <div class="ce-split">
-            ${action("load", "载入上游数据", "载入")}
-            ${action("policy", "叠加图换图策略", arrow)}
+            ${action("load", "从上游 Canvas Data 载入图像", "载入")}
+            ${action("policy", "设置叠加图换图方式", arrow)}
         </div>
         ${action("text", "添加文字", "＋文字")}
         ${action("undo", "撤销")}
         ${action("redo", "重做")}
         ${action("size", "画布尺寸和背景颜色", '<span></span>' + arrow)}
         ${action("help", "操作提示")}
-        ${action("save", "保存合成图到 input/FunCodeCanvas", '保存<span class="ce-wide"> PNG</span>')}
+        ${action("save", "保存合成 PNG 到 input/FunCodeCanvas，可在图库中查看", '保存<span class="ce-wide"> PNG</span>')}
+        ${action("gallery", "打开合成图库", icon("pictures") + "<span>图库</span>")}
         ${action("file", "画布菜单", more)}
         ${action("expand", "展开编辑")}
     </div>
@@ -187,6 +189,7 @@ export class CanvasPanel {
             undo: () => editor.history.move(-1),
             redo: () => editor.history.move(1),
             save: () => editor.saveCanvas(),
+            gallery: () => this.menus.gallery(),
             expand: () => editor.viewport.toggle(),
             details: () => editor.viewport.toggle(),
             fit: () => editor.viewport.fit(),
@@ -209,7 +212,7 @@ export class CanvasPanel {
         };
         for (const [key, button] of Object.entries(this.buttons)) {
             if (button.onclick) continue;
-            if (!handlers[key]) button.setAttribute("aria-haspopup", "dialog");
+            if (!handlers[key] || key === "gallery") button.setAttribute("aria-haspopup", "dialog");
             button.onclick = () => {
                 if (handlers[key]) handlers[key]();
                 else this.menus.open(key, button);
@@ -276,7 +279,7 @@ export class CanvasPanel {
         empty.hidden = !!obj;
         empty.textContent = count > 1 ? "拖动或缩放选区，单选后可编辑属性" :
             editor.layers.size ? "点选画面或从图层列表选择一层" :
-                editor.backgroundImage ? "背景图已载入 · 可添加文字或调整画布尺寸" : "载入上游图像、添加文字，或从画布菜单打开图库";
+                editor.backgroundImage ? "背景图已载入 · 可添加文字或调整画布尺寸" : "载入上游图像、添加文字，或从图库打开合成图";
         this.layer.classList.toggle("ce-idle", !obj);
         const name = b.layers.querySelector(".ce-name");
         const label = name.querySelector("span") ?? document.createElement("span");
@@ -292,7 +295,7 @@ export class CanvasPanel {
         b.layer.disabled = !count;
         bindAppearance(editor, this.layer, obj);
         b.size.querySelector("span").textContent = editor.canvasWidth + " × " + editor.canvasHeight;
-        b.policy.title = "叠加图换图策略 · " + policyNames[editor.replacementPolicy];
+        b.policy.title = "同一输入换图后 · " + policyNames[editor.replacementPolicy];
         b.undo.disabled = !editor.history.canUndo;
         b.redo.disabled = !editor.history.canRedo;
         b.ratio.setAttribute("aria-pressed", String(editor.scaleLockEnabled));
@@ -377,12 +380,23 @@ export class CanvasPanel {
         if (!objects.length) root.textContent = "暂无图层";
     }
 
-    notify(message, error = false) {
+    notify(message, error = false, action) {
         clearTimeout(this.timer);
         this.message.textContent = message;
         this.message.hidden = false;
         this.message.classList.toggle("ce-error", error);
-        this.timer = setTimeout(() => this.message.hidden = true, error ? 5000 : 2600);
+        if (action) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = action.label;
+            button.title = action.title;
+            button.onclick = () => {
+                this.message.hidden = true;
+                action.run();
+            };
+            this.message.append(button);
+        }
+        this.timer = setTimeout(() => this.message.hidden = true, action ? 5500 : error ? 5000 : 2600);
     }
 
     dispose() {

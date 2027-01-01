@@ -257,11 +257,23 @@ for (const vue of [false, true]) {
             };
             const png = () => page.evaluate(() => ed.canvas.toDataURL({ format: "png" }));
             const original = await png();
+            const selection = page.locator(".ce-selection");
+            assert.deepEqual(await selection.evaluate(el => {
+                const line = getComputedStyle(el.querySelector(".ce-outline"));
+                const base = getComputedStyle(el.querySelector(".ce-halo"));
+                return [line.stroke, line.strokeDasharray, base.stroke, base.strokeDasharray];
+            }), ["rgb(17, 24, 32)", "5px, 5px", "rgb(255, 255, 255)", "none"]);
+            for (const handle of ["ml", "mr", "mt", "mb"]) {
+                assert.deepEqual(await marker(handle).locator("rect").evaluateAll(rects =>
+                    rects.map(r => [r.rx.baseVal.value, getComputedStyle(r).strokeLinejoin])),
+                [[0, "miter"], [0, "miter"]]);
+            }
+            assert.equal(await marker("tr").locator("rect").last().getAttribute("rx"), "5");
             for (const scale of [1, 0.65, 1.2, 1]) {
                 await page.evaluate(v => appTest.canvas.ds.scale = v, scale);
                 await frame();
                 // The DOM rect excludes the outline, while Chromium's protocol
-                // bounding box also includes the stroke on the rotated square.
+                // bounding box also includes the stroke on the rotated handle.
                 const width = await marker("br").evaluate(el => el.getBoundingClientRect().width);
                 assert.ok(width >= 9.9 && width < 11);
                 const hit = await page.evaluate(() => {
@@ -271,7 +283,7 @@ for (const vue of [false, true]) {
                 assert.ok(Math.abs(hit - 18) < 0.2);
             }
             const [x, y] = await point("br");
-            // Start outside the visible 10px square, but inside its 18px hit area.
+            // Start outside the visible 10px circle, but inside its 18px hit area.
             await page.mouse.move(x + 7, y + 3);
             await page.waitForFunction(() => !!document.querySelector('[data-handle=br][data-hot]'));
             await page.mouse.down();
@@ -300,6 +312,100 @@ for (const vue of [false, true]) {
             await frame();
             assert.ok(await page.locator(".ce-selection").isHidden());
             assert.ok(original === await png());
+        });
+
+        await t.test("dragging across each canvas edge preserves a grab strip and one-step undo", async () => {
+            await reset();
+            await page.evaluate(() => {
+                ed.selected.set({ left: 512, top: 512, angle: 0 });
+                ed.commit(ed.selected);
+                ed.history.reset();
+            });
+            await frame();
+            const r = await page.locator(".upper-canvas").boundingBox();
+            const scale = r.width / 1024;
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            const state = () => page.evaluate(() => [ed.selected?.left, ed.selected?.top, ed.history.index]);
+            const png = () => page.evaluate(() => ed.canvas.toDataURL({ format: "png" }));
+            const original = await png();
+            for (const [sx, sy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1]]) {
+                await drag(x, y, sx * (r.width / 2 + 145), sy * (r.height / 2 + 140));
+                const [left, top, step] = await state();
+                assert.equal(step, 1);
+                assert.ok(Math.abs(left - 512 - sx * (512 + 120 - 32 / scale)) < .01);
+                assert.ok(Math.abs(top - 512 - sy * (512 + 112 - 32 / scale)) < .01);
+                assert.ok(Math.abs(Number(await field("left").inputValue()) - left) < .01);
+                assert.ok(Math.abs(Number(await field("top").inputValue()) - top) < .01);
+                await drag(x + sx * (r.width / 2 - 8), y + sy * (r.height / 2 - 8), -sx * 50, -sy * 50);
+                const [backX, backY, next] = await state();
+                assert.equal(next, 2);
+                assert.ok(Math.abs((backX - left) * scale + sx * 50) < 1);
+                assert.ok(Math.abs((backY - top) * scale + sy * 50) < 1);
+                await page.keyboard.press("Control+z");
+                assert.deepEqual(await state(), [left, top, 1]);
+                await page.keyboard.press("Control+z");
+                assert.deepEqual(await state(), [512, 512, 0]);
+            }
+            assert.ok(original === await png());
+            await field("left").fill("-999");
+            await field("left").press("Enter");
+            assert.equal((await state())[0], -999, "manual positions are not drag constrained");
+        });
+
+        await t.test("at 2.01× the visible corner stays draggable, even after deselection under Fit", async () => {
+            await reset();
+            await page.evaluate(() => {
+                appTest.canvas.ds.scale = .85;
+                ed.selected.set({ left: 512, top: 512, angle: 0 });
+                ed.commit(ed.selected);
+                ed.viewport.zoomBy(2.01, 40, -25);
+            });
+            await frame();
+            const r = await page.locator(".upper-canvas").boundingBox();
+            const stage = await page.locator(".ce-stage").boundingBox();
+            const right = stage.x + stage.width, bottom = stage.y + stage.height;
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            const fit = button("inlineFit");
+            const original = await fit.boundingBox();
+            await drag(x, y, right - x + 210, bottom - y + 180);
+            const [left, top] = await page.evaluate(() => [ed.selected.left, ed.selected.top]);
+            assert.ok(Math.abs(right - r.x - (left - 120) * r.width / 1024 - 32) < .2);
+            assert.ok(Math.abs(bottom - r.y - (top - 112) * r.height / 1024 - 32) < .2);
+            await page.evaluate(() => ed.pick(null));
+            await frame();
+            const moved = await fit.boundingBox();
+            assert.ok(moved.y + moved.height <= bottom - 32);
+            await drag(right - 12, bottom - 12, -90, -110);
+            const result = await page.evaluate(() => [ed.selected.left, ed.selected.top, ed.viewport.scale / ed.viewport.fitScale]);
+            assert.ok(Math.abs((left - result[0]) * r.width / 1024 - 90) < 1);
+            assert.ok(Math.abs((top - result[1]) * r.height / 1024 - 110) < 1);
+            assert.ok(Math.abs(result[2] - 2.01) < .001);
+            assert.equal((await fit.boundingBox()).y, original.y);
+        });
+
+        await t.test("tiny and rotated overlays can be dragged back without grabbing a handle", async () => {
+            await reset();
+            const r = await page.locator(".upper-canvas").boundingBox();
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            for (const [pixels, angle] of [[12, 0], [64, 0], [128, 45]]) {
+                await page.evaluate(([size, angle]) => {
+                    const o = ed.selected;
+                    o.set({ left: 512, top: 512, angle, scaleX: size / o.width, scaleY: size / o.height });
+                    ed.commit(o);
+                }, [pixels * 1024 / r.width, angle]);
+                await frame();
+                await drag(x, y, r.x - x - 175, angle ? r.y - y - 125 : 0);
+                const state = () => page.evaluate(() => {
+                    const o = ed.selected;
+                    return [o.left, o.top, o.angle, o.scaleX, o.scaleY];
+                });
+                const before = await state();
+                await drag(r.x + 6, angle ? r.y + 6 : y, 42, 35);
+                const after = await state();
+                assert.ok(Math.abs((after[0] - before[0]) * r.width / 1024 - 42) < 1);
+                assert.ok(Math.abs((after[1] - before[1]) * r.height / 1024 - 35) < 1);
+                assert.deepEqual(after.slice(2), before.slice(2));
+            }
         });
 
         await t.test("copy and reset menu states the scope and keeps display precision separate", async () => {
@@ -453,6 +559,123 @@ for (const vue of [false, true]) {
                 assert.equal(await guide.count(), 0);
             } finally {
                 await page.setViewportSize(original);
+            }
+        });
+
+        await t.test("at 3.52× the last corner limits a left drag and the remaining tip is draggable", async () => {
+            await reset();
+            await page.evaluate(() => ed.viewport.zoomBy(3.52));
+            await frame();
+            const r = await page.locator(".ce-stage").boundingBox();
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            for (const angle of [344, 16]) {
+                await page.evaluate(angle => {
+                    const o = ed.layers.get(2);
+                    o.set({ left: 512, top: 512, angle, scaleX: .75, scaleY: .75 });
+                    ed.pick(o);
+                    ed.commit(o);
+                    ed.history.reset();
+                }, angle);
+                await frame();
+                await drag(x, y, -r.width / 2 - 200, 0);
+                const edge = await page.evaluate(() => {
+                    const o = ed.selected;
+                    const rect = ed.viewport.bitmap.getBoundingClientRect();
+                    const scale = rect.width / ed.canvasWidth;
+                    const [a, b] = o.getCoords(true, true).slice(1, 3).map(p =>
+                        ({ x: rect.left + p.x * scale, y: rect.top + p.y * scale }));
+                    return { left: o.left, scale, a, b };
+                });
+                // A is the top right corner, B is the bottom right. Rotation swaps
+                // which one trails the drag. Check against the zoomed preview edge.
+                const [first, last] = angle === 344 ? [edge.a, edge.b] : [edge.b, edge.a];
+                assert.ok(first.x < r.x);
+                assert.ok(Math.abs(last.x - r.x - 32) < .2);
+                // Even the strip between the inset selection and the real
+                // image edge must remain draggable outside the handle itself.
+                await drag(r.x + 6, last.y, 78, 0);
+                const [left, ...rest] = await page.evaluate(() => {
+                    const o = ed.selected;
+                    return [o.left, o.top, o.angle, o.scaleX, o.scaleY, ed.history.index];
+                });
+                assert.ok(Math.abs((left - edge.left) * edge.scale - 78) < 1);
+                assert.deepEqual(rest, [512, angle, .75, .75, 2]);
+            }
+        });
+
+        await t.test("narrow gallery shortcut, empty and unavailable states do not affect the scene", async () => {
+            await reset();
+            await page.evaluate(() => node.setSize([340, 620]));
+            await frame();
+            const gallery = page.getByRole("dialog", { name: "合成图库" });
+            const endpoint = "**/funcode/canvas_list";
+            const responses = [{ json: { files: [] } }, { status: 503 }];
+            await page.route(endpoint, route => route.fulfill(responses.shift()));
+            try {
+                assert.ok(await button("gallery").isHidden());
+                for (const message of ["图库还是空的", "图库读取失败"]) {
+                    await button("file").click();
+                    await command("打开合成图库…");
+                    await gallery.getByText(message, { exact: false }).waitFor();
+                    assert.ok(await gallery.locator(".ce-gallery-body").isHidden());
+                    await page.keyboard.press("Escape");
+                    await gallery.waitFor({ state: "hidden" });
+                    assert.equal(await page.evaluate(() => ed.layers.size), 2);
+                }
+            } finally {
+                await page.unroute(endpoint);
+            }
+        });
+
+        await t.test("undo from the save shortcut restores the layers, not the outer workflow", async () => {
+            await reset();
+            const original = await page.evaluate(() => ed.canvas.toDataURL({ format: "png" }));
+            await button("save").click();
+            await page.locator(".ce-message button").click();
+            await page.locator(".ce-gallery-preview button").click();
+            await page.locator(".ce-dialog .ce-danger").click();
+            await page.waitForFunction(() => ed.layers.size === 0 && ed.backgroundImage);
+            await frame();
+            assert.equal(await page.evaluate(() => document.activeElement === ed.panel.focusTarget), true);
+            await page.keyboard.press("Control+z");
+            await frame();
+            assert.equal(await page.evaluate(() => !!node.graph && !ed.disposed && ed.layers.size === 2), true);
+            assert.ok(original === await page.evaluate(() => ed.canvas.toDataURL({ format: "png" })));
+        });
+
+        await t.test("gallery switching and failed preview leave the canvas untouched", async () => {
+            await reset();
+            const endpoint = "**/funcode/canvas_list";
+            const imageURL = /\/view\?filename=canvas_\d+\.png.*subfolder=FunCodeCanvas/;
+            const files = ["canvas_1700000000000.png", "canvas_1750000000000.png"];
+            const img = await page.evaluate(() => image(800, 400, "#114488"));
+            let available = false;
+            await page.route(endpoint, route => route.fulfill({ json: { files: files.map(f => "FunCodeCanvas/" + f) } }));
+            await page.route(imageURL, route => {
+                if (!available && route.request().url().includes(files[0])) return route.fulfill({ status: 404 });
+                return route.fulfill({ contentType: "image/png", body: Buffer.from(img.split(",")[1], "base64") });
+            });
+            try {
+                await button("gallery").click();
+                const gallery = page.locator(".ce-gallery");
+                await gallery.locator(".ce-gallery-preview button:enabled").waitFor();
+                assert.equal(await gallery.locator(".ce-gallery-meta span").innerText(), files[1]);
+                const other = gallery.getByRole("button", { name: "预览 " + files[0] });
+                await other.click();
+                await gallery.getByText("图片读取失败", { exact: false }).waitFor();
+                assert.ok(await gallery.locator(".ce-gallery-preview button").isDisabled());
+                available = true;
+                await other.click();
+                await gallery.locator(".ce-gallery-preview button:enabled").waitFor();
+                assert.equal(await gallery.locator(".ce-gallery-meta span").innerText(), files[0]);
+                assert.equal(await gallery.locator(".ce-gallery-meta small").innerText(), "800 × 400");
+                await other.locator("img").evaluate(img => img.decode());
+                await page.keyboard.press("Escape");
+                await gallery.waitFor({ state: "hidden" });
+                assert.deepEqual(await page.evaluate(() => [ed.layers.size, ed.canvas.width, ed.history.index]), [2, 1024, 0]);
+            } finally {
+                await page.unroute(endpoint);
+                await page.unroute(imageURL);
             }
         });
 
@@ -723,9 +946,26 @@ for (const vue of [false, true]) {
             await button("save").click();
             const path = (await (await saved).json()).path;
             assert.match(path, /^FunCodeCanvas\/canvas_\d+\.png$/);
-            await button("file").click();
-            await command("从图库替换画布…");
-            await page.locator(".ce-gallery").getByText(path.split("/").pop(), { exact: true }).click();
+            const filename = path.split("/").pop();
+            const gallery = page.getByRole("dialog", { name: "合成图库" });
+            const use = gallery.getByRole("button", { name: "用作新背景" });
+            const preview = gallery.getByRole("button", { name: "预览 " + filename, exact: true });
+            await page.locator(".ce-message").getByRole("button", { name: "查看图库" }).click();
+            await gallery.locator(".ce-gallery-preview button:enabled").waitFor();
+            assert.equal(await gallery.locator(".ce-gallery-meta span").innerText(), filename);
+            assert.equal(await gallery.locator(".ce-gallery-meta small").innerText(), "512 × 384");
+            assert.equal(await preview.getAttribute("aria-pressed"), "true");
+            assert.deepEqual(await gallery.locator(".ce-gallery-image img").evaluate(img =>
+                [img.naturalWidth, img.naturalHeight]), [512, 384]);
+            assert.ok(await preview.evaluate(el => el.clientHeight >= el.scrollHeight));
+            await use.click();
+            await page.getByRole("dialog", { name: "替换画布" }).getByRole("button", { name: "取消" }).click();
+            assert.ok(await gallery.isVisible());
+            assert.equal(await page.evaluate(() => ed.layers.size), 2);
+            await gallery.getByRole("button", { name: "关闭" }).click();
+            await button("gallery").click();
+            await preview.click();
+            await use.click();
             const replaced = page.waitForResponse(r => r.url().endsWith("/funcode/canvas_export"));
             await page.locator(".ce-dialog .ce-danger").click();
             await page.waitForFunction(() => ed.layers.size === 0 && ed.backgroundImage);
@@ -747,12 +987,18 @@ for (const vue of [false, true]) {
             });
             for (const [policy, width, expected] of [
                 ["保持显示尺寸", 256, [120, 256, 0.5, "preserve_visual_size"]],
-                ["保持变换参数", 192, [120, 192, 0.5, "preserve_transform"]],
-                ["重置变换", 128, [256, 128, 1, "reset"]],
+                ["沿用缩放值", 192, [120, 192, 0.5, "preserve_transform"]],
+                ["原尺寸居中", 128, [256, 128, 1, "reset"]],
             ]) {
                 await page.evaluate(w => overlay.widgets.find(t => t.name === "width").value = w, width);
+                const before = await values();
                 await button("policy").click();
+                const menu = page.locator(".ce-menu-policy");
+                assert.match(await menu.innerText(), /同一上游.*不会立即载入/);
+                assert.equal(await menu.locator("button small").count(), 3);
+                assert.equal(await menu.locator('[aria-pressed="true"]').count(), 1);
                 await command(policy);
+                assert.deepEqual(await values(), [...before.slice(0, 3), expected[3]]);
                 await queue(page, () => button("load").click());
                 assert.deepEqual(await values(), expected);
             }
