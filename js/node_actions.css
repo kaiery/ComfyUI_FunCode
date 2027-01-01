@@ -1,6 +1,6 @@
 /* ComfyUI shares a primary hue across several palettes. Tint it with the
    current panel surface so the fill follows the palette as well as the hue. */
-:host, .fc-drafts, .fc-draft-menu {
+:host, .fc-drafts, .fc-draft-menu, .fc-ce {
     --fc-action-primary: var(--primary-bg, var(--primary, Highlight));
     --fc-action-surface: var(--comfy-menu-bg, var(--popover, Canvas));
     --fc-action-bg: color-mix(in srgb, var(--fc-action-primary) 68%, var(--fc-action-surface));
@@ -12,7 +12,7 @@
 /* A custom palette may change only the accent, leaving light text on a
    bright button. Use the final fill for contrast where the browser can. */
 @supports (color: contrast-color(Canvas)) {
-    :host, .fc-drafts, .fc-draft-menu {
+    :host, .fc-drafts, .fc-draft-menu, .fc-ce {
         --fc-action-fg: contrast-color(var(--fc-action-bg));
         --fc-action-hover-fg: contrast-color(var(--fc-action-hover-bg));
     }

@@ -298,7 +298,7 @@ for (const vue of [false, true]) {
 
     await t.test("canvas fits both orientations and text controls stay inside the node", async () => {
       await create(canvasType);
-      const text = page.locator('button[title="Add Text Layer"]');
+      const text = page.getByRole("button", { name: "添加文字", exact: true });
       await text.waitFor();
       assert.equal(await page.locator('.lg-node[data-node-type="CanvasEditorFunCodeNode"]').count(), vue ? 1 : 0);
       for (const [w, h] of [[1920, 1080], [1080, 1920]]) {
@@ -313,21 +313,27 @@ for (const vue of [false, true]) {
             image.width > 0 && image.height > 0 && image.left >= bounds.left &&
             image.right <= bounds.right && image.top >= bounds.top && image.bottom <= bounds.bottom;
         }, [w, h]);
+        const before = await page.locator(".ce-stage").boundingBox();
         await text.click();
-        await page.getByRole("button", { name: "+ Add Text", exact: true }).click();
+        await page.keyboard.insertText("画布测试");
+        await page.keyboard.press("Escape");
+        assert.deepEqual(await page.locator(".ce-stage").boundingBox(), before);
         const clickable = await page.evaluate(() => {
           const panel = window.comfyAPI.app.app.graph._nodes[0].canvasInstance.textPanel;
-          return [...panel.querySelectorAll("button,input,select")].filter(el => {
+          return [...panel.querySelectorAll("button,input,select")].every(el => {
             const r = el.getBoundingClientRect();
-            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
-          }).length;
+            return r.width > 0 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          });
         });
-        assert.equal(clickable, 12);
-        await page.getByRole("button", { name: "Close Panel", exact: true }).click();
+        assert.ok(clickable);
+        await page.getByRole("button", { name: "文字的位置、缩放和旋转" }).click();
+        assert.equal(await page.locator(".ce-transform").isVisible(), true);
+        assert.deepEqual(await page.locator(".ce-stage").boundingBox(), before);
       }
       await page.evaluate(() => window.comfyAPI.app.app.graph._nodes[0].setSize([344, 458]));
       await text.click();
-      await page.getByRole("button", { name: "Close Panel", exact: true }).click();
+      assert.ok(await page.locator(".ce-text").isVisible());
+      assert.ok(await page.locator(".ce-panel").evaluate(el => el.scrollWidth <= el.clientWidth));
     });
     assert.deepEqual(errors, []);
   });
