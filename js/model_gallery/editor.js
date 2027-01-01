@@ -1,5 +1,5 @@
 import { basename, kinds, modelSize } from "./catalog.js";
-import { button, icon, mediaUrl, playPreview, post, request } from "./media.js";
+import { button, copyText, icon, mediaUrl, playPreview, post, request } from "./media.js";
 import { modal } from "./modal.js";
 import { canPlay, galleryEvents, originLabel } from "./settings.js";
 import { showExample, showProfile } from "./profile.js";
@@ -24,7 +24,10 @@ export function openEditor(model, onClose, onSaved) {
                 </div>
             </div>
             <div class="inspector">
-                <div class="file"><span id="file-path"></span><b id="file-name"></b><small id="file-meta"></small></div>
+                <div class="file">
+                    <button type="button" class="copy-label"><span id="file-path"></span><b id="file-name"></b></button>
+                    <small><span id="file-meta"></span><span id="copy-status" role="status"></span></small>
+                </div>
                 <nav class="sections">
                     <button data-panel="profile">模型资料</button>
                     <button data-panel="examples">示例提示词</button>
@@ -54,6 +57,21 @@ export function openEditor(model, onClose, onSaved) {
     const screen = get(".screen"), unavailable = get(".unavailable");
     let data, index, cover, stop, version, ready;
     const field = key => get(`[name="${key}"]`);
+    const copyStatus = get("#copy-status");
+    let copyTimer;
+    signal.addEventListener("abort", () => clearTimeout(copyTimer), { once: true });
+    function bindCopy(target, label) {
+        target.title = "点击复制" + label;
+        target.setAttribute("aria-label", "复制" + label + " " + target.textContent);
+        target.onclick = async () => {
+            const ok = await copyText(target.textContent, ui.dialog);
+            if (signal.aborted) return;
+            clearTimeout(copyTimer);
+            copyStatus.textContent = ok ? "已复制" + label : "复制失败";
+            copyStatus.classList.toggle("error", !ok);
+            copyTimer = setTimeout(() => { copyStatus.textContent = ""; }, 1600);
+        };
+    }
 
     const tabs = ui.dialog.querySelectorAll("[data-panel]");
     function switchPanel(id) {
@@ -147,6 +165,7 @@ export function openEditor(model, onClose, onSaved) {
         get("#file-path").textContent = path.slice(0, offset);
         get("#file-name").textContent = basename(path, data.embedding);
         get(".file").title = path;
+        bindCopy(get(".file .copy-label"), "相对路径");
         get("#file-meta").textContent = [kinds[kind], path.split(".").at(-1), modelSize(data.size)].join(" · ");
         for (const key of ["alias", "base", "notes"]) field(key).value = fields[key] || "";
         field("alias").placeholder = basename(path, data.embedding);
@@ -162,6 +181,7 @@ export function openEditor(model, onClose, onSaved) {
             field("weight").focus();
             ui.status("已填入个人推荐权重，点击保存修改后生效。");
         });
+        bindCopy(get("#profile .copy-label"), "模型名称");
         switchPanel(data.profile.v2 ? "profile" : "edit");
         cover = fields.cover || "";
         const position = media.findIndex(item => item.id === cover);

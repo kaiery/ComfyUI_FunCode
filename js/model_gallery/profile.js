@@ -158,7 +158,8 @@ export function showProfile(ui, data, adopt) {
     const panel = ui.get("#profile");
     panel.replaceChildren();
     const p = data.profile;
-    append(panel, "h2", p.modelName || ui.get("#file-name").textContent);
+    const heading = append(panel, "h2");
+    append(heading, "button", p.modelName || ui.get("#file-name").textContent, "copy-label").type = "button";
     const meta = append(panel, "div", null, "profile-meta");
     for (const text of [p.modelVersionName, data.base, p.publishedAt?.slice(0, 10)]) {
         if (text) append(meta, "span", text);

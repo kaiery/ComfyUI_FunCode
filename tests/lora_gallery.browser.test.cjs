@@ -151,6 +151,12 @@ for (const vue of [false, true]) {
             await item.locator("[data-action=edit]").click();
             await modal.locator("#profile h2").waitFor();
             assert.equal(await modal.locator("#profile h2").textContent(), "Studio Palette");
+            await modal.locator("#file-path").click();
+            assert.equal(await page.evaluate(() => copies.at(-1)), "Set/Style 007");
+            assert.equal(await modal.locator("#copy-status").textContent(), "已复制相对路径");
+            await modal.locator("#profile h2 button").click();
+            assert.equal(await page.evaluate(() => copies.at(-1)), "Studio Palette");
+            assert.equal(await modal.locator("#copy-status").textContent(), "已复制模型名称");
             assert.match(await modal.locator("#file-meta").textContent(), /^LoRA/);
             assert.equal(await modal.locator("#profile article a").getAttribute("href"), "https://example.org/");
             assert.equal(await modal.locator("#profile script, #profile img").count(), 0);
@@ -192,6 +198,9 @@ for (const vue of [false, true]) {
             await modal.locator("#profile h2").waitFor();
             assert.equal(await gallery.count(), 0);
             assert.equal(await modal.locator("#profile h2").textContent(), "Studio Palette");
+            await modal.locator("#file-name").click();
+            await modal.locator("#profile h2 button").press("Enter");
+            assert.deepEqual(await page.evaluate(() => copies.slice(-2)), ["Set/Style 007", "Studio Palette"]);
             await modal.locator("[data-panel=examples]").click();
             assert.match(await modal.locator("#examples").textContent(), /violet sky/);
             await modal.locator("[data-panel=edit]").click();
@@ -233,6 +242,10 @@ for (const vue of [false, true]) {
         step("multi-image editor, keyboard navigation, alias search and stable custom cover", async () => {
             await open();
             await edit();
+            await modal.locator("[data-panel=profile]").click();
+            await modal.locator("#profile h2 button").click();
+            assert.equal(await page.evaluate(() => copies.at(-1)), "Blue");
+            await modal.locator("[data-panel=edit]").click();
             assert.equal(await modal.locator("#position").textContent(), "1 / 4");
             await modal.locator("[data-action=prev]").click();
             assert.equal(await modal.locator("#position").textContent(), "4 / 4");

@@ -220,6 +220,15 @@ dialog.presets { width: min(810px, 96vw); }
 .profile-meta, .suggestion { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; }
 .profile-meta { color: var(--fc-secondary); font-size: 12px; }
 .readout button { height: 25px; font-size: 12px; padding: 0 9px; }
+button.copy-label {
+    display: block; max-width: 100%; height: auto; padding: 0; border: 0; border-radius: 3px;
+    background: transparent; font: inherit; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+button.copy-label:enabled:hover, button.copy-label:focus-visible {
+    background: transparent; color: var(--fc-accent); text-decoration: underline; text-underline-offset: 3px;
+}
+#copy-status:not(:empty) { margin-left: 10px; }
+#copy-status:not(.error) { color: var(--fc-accent); }
 .readout pre, .readout code, .readout blockquote {
     white-space: pre-wrap; background: var(--fc-hover); border-radius: 5px; padding: 2px 4px;
 }
