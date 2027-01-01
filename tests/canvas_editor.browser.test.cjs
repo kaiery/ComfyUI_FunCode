@@ -82,7 +82,7 @@ async function open(t, vue) {
     return { page, errors, reset, button, field, pick, command, frame, drag };
 }
 
-async function queue(page, submit) {
+async function queue(page, submit, expectFailure = false) {
     const [response] = await Promise.all([
         page.waitForResponse(r => r.url().endsWith("/api/prompt") && r.request().method() === "POST"), submit(),
     ]);
@@ -92,6 +92,10 @@ async function queue(page, submit) {
     for (let i = 0; i < 160; i++) {
         const job = (await (await page.request.get(endpoint)).json())[id];
         if (job) {
+            if (expectFailure) {
+                assert.equal(job.status.status_str, "error");
+                return job.status.messages.find(([name]) => name === "execution_error")[1];
+            }
             assert.equal(job.status.status_str, "success");
             return { outputs: job.outputs, prompt: response.request().postDataJSON().prompt };
         }
@@ -683,7 +687,8 @@ for (const vue of [false, true]) {
             await reset();
             const bounds = () => page.locator(".ce-stage").boundingBox();
             const before = await bounds();
-            await button("text").click();
+            await button("add").click();
+            await command("＋ 文字");
             await page.keyboard.insertText("暮色");
             await page.keyboard.press("Escape");
             await button("bold").click();
@@ -749,7 +754,8 @@ for (const vue of [false, true]) {
             await page.keyboard.press("Control+Shift+z");
             await frame();
             assert.deepEqual(await counts(), [2, 1, 2, true, true]);
-            await page.locator(".ce-root").first().locator("[data-action=text]").click();
+            await page.locator(".ce-root").first().locator("[data-action=add]").click();
+            await command("＋ 文字");
             await page.keyboard.insertText("保留A");
             await page.keyboard.press("Backspace");
             assert.equal(await page.evaluate(() => ed.selected?.text), "保留");
@@ -833,7 +839,8 @@ for (const vue of [false, true]) {
             assert.ok(await page.evaluate(() => ed.viewport.x > 30 && ed.viewport.y > 30));
             assert.ok(before === await png(), "view change must not modify export");
             await button("fit").click();
-            await button("text").click();
+            await button("add").click();
+            await command("＋ 文字");
             await page.keyboard.insertText("展开编辑");
             await page.keyboard.press("Escape");
             await page.keyboard.press("Escape");
@@ -851,7 +858,8 @@ for (const vue of [false, true]) {
         await t.test("one click switches sidebar layers after typing text or a coordinate", async () => {
             await reset();
             await button("expand").click();
-            await button("text").click();
+            await button("add").click();
+            await command("＋ 文字");
             await page.keyboard.insertText("直接切层");
             const list = page.locator(".ce-list");
             await list.getByText("overlay1", { exact: true }).click();
@@ -925,7 +933,8 @@ for (const vue of [false, true]) {
             await page.keyboard.press("Enter");
             assert.ok((await sent).ok());
             assert.equal(writes, 1);
-            await button("text").click();
+            await button("add").click();
+            await command("＋ 文字");
             await page.keyboard.insertText("文字");
             await page.keyboard.press("Escape");
             await button("expand").click();
@@ -1016,6 +1025,70 @@ for (const vue of [false, true]) {
                 node.properties.overlayReplacementPolicy, node.properties.canvasBackgroundColor]),
                 [640, 480, "reset", "#000000"]);
         });
+        await t.test("a matching editor receipt reuses only the confirmed image and lost notifications recover", async () => {
+            await connect();
+            await field("left").fill("112");
+            await page.keyboard.press("Enter");
+            await page.waitForFunction(() => !!ed.confirmedRevision());
+            const receipt = await page.evaluate(() => {
+                window.requestsForCanvas = [];
+                const fetch = ed.fetchRequest.bind(ed);
+                ed.fetchRequest = (ticket, ...args) => {
+                    requestsForCanvas.push(ticket ? "notification" : "poll");
+                    // Drop the socket notification but keep HTTP available.
+                    if (!ticket) return fetch(ticket, ...args);
+                };
+                return ed.confirmedRevision();
+            });
+            const run = () => queue(page, () => page.evaluate(() => appTest.queuePrompt()));
+            const a = await run();
+            const input = Object.values(a.prompt).find(n => n.class_type === "CanvasEditorFunCodeNode").inputs;
+            assert.equal(input.canvas_revision, receipt);
+            assert.ok(!await page.evaluate(() => requestsForCanvas.includes("notification")));
+            const sample = outputs => page.evaluate(async info => {
+                const img = new Image();
+                img.src = "/api/view?" + new URLSearchParams(info);
+                await img.decode();
+                const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+                ctx.drawImage(img, 0, 0);
+                return [...ctx.getImageData(112, 192, 1, 1).data];
+            }, Object.values(outputs).find(o => o.images).images[0]);
+            assert.deepEqual(await sample(a.outputs), [255, 119, 0, 255]);
+            await page.evaluate(() => {
+                ed.replacementPolicy = "preserve_transform";
+                overlay.widgets.find(w => w.name === "color").value = 0x22de80;
+                ed.scheduleExport();
+            });
+            await page.waitForFunction(() => !!ed.confirmedRevision());
+            const b = await run();
+            assert.deepEqual(await sample(b.outputs), [34, 222, 128, 255]);
+            const seen = await page.evaluate(() => requestsForCanvas);
+            assert.ok(seen.includes("notification") && seen.includes("poll"));
+        });
+
+        await t.test("a render failure reports the editor error and permits an immediate retry", async () => {
+            await connect();
+            await page.evaluate(() => {
+                const exportImage = ed.paint.exportPNG.bind(ed.paint);
+                ed.paint.exportPNG = () => {
+                    ed.paint.exportPNG = exportImage;
+                    throw new Error("模拟画布导出失败");
+                };
+                overlay.widgets.find(w => w.name === "color").value = 0x225588;
+            });
+            const run = () => page.evaluate(() => appTest.queuePrompt());
+            const error = await queue(page, run, true);
+            assert.equal(error.node_type, "CanvasEditorFunCodeNode");
+            assert.equal(error.exception_type, "RuntimeError");
+            assert.match(error.exception_message, /模拟画布导出失败/);
+            await page.keyboard.press("Escape");
+            await queue(page, run);
+            assert.deepEqual(await page.evaluate(() => [
+                ...ed.canvas.lowerCanvasEl.getContext("2d").getImageData(256, 192, 1, 1).data,
+            ]), [34, 85, 136, 255]);
+        });
+
+        await require("./canvas_paint.cjs")(t,{ page, reset, frame, drag, button, command, pick, connect, queue });
         assert.deepEqual(errors, []);
     });
 }

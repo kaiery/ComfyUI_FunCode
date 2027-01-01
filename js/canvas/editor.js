@@ -4,6 +4,8 @@ import { CanvasViewport } from "./viewport.js";
 import { CanvasHistory, payloadFor } from "./history.js";
 import { editCorners, installWarpRenderer } from "./warp.js";
 import { applyTransform, stepFor } from "./transforms.js";
+import { CanvasPaint } from "./paint.js";
+import { matchingInputs, paintDocument, readPainting, restorePainting } from "./paint-document.js";
 
 const dimension = (value, fallback) => Number.isFinite(Number(value)) ? Math.max(16, Math.round(value)) : fallback;
 const color = (value, fallback) => /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
@@ -61,6 +63,7 @@ export class FunCanvas {
         this.controlPanel = this.panel.controls;
         this.textPanel = this.panel.text;
         this.viewport = new CanvasViewport(this);
+        this.paint = new CanvasPaint(this);
         this.history = new CanvasHistory(this);
         this.bindEvents();
         this.panel.sync();
@@ -68,7 +71,7 @@ export class FunCanvas {
 
     get selected() {
         const obj = this.canvas.getActiveObject();
-        return obj?.layerId && this.layers.get(obj.layerId) === obj ? obj : null;
+        return obj?.layerId && this.layers.get(obj.layerId) === obj ? obj : this.paint?.picked ?? null;
     }
 
     isCanvasEmpty() {
@@ -85,6 +88,7 @@ export class FunCanvas {
         const { canvas, panel, events: { signal } } = this;
         const select = () => {
             if (this.replacing) return;
+            if (canvas.getActiveObject()) this.paint.deselect();
             this.history.rememberSelection(this.selected);
             if (this.warpEditingObject && this.selected !== this.warpEditingObject) this.endWarp();
             if (!panel.menus.menu?.classList.contains("ce-menu-layers")) panel.menus.close();
@@ -92,7 +96,17 @@ export class FunCanvas {
             panel.sync();
         };
         for (const name of ["selection:created", "selection:updated", "selection:cleared"]) canvas.on(name, select);
-        for (const name of ["object:moving", "object:scaling", "object:rotating"]) canvas.on(name, () => panel.syncNumbers());
+        for (const name of ["object:moving", "object:scaling", "object:rotating", "object:warping"]) {
+            canvas.on(name, () => { this.paint.follow(); panel.syncNumbers(); });
+        }
+        canvas.on("mouse:down", ({ target, e }) => {
+            if (e?.button !== 0 || target || this.paint.current) return;
+            const p = canvas.getPointer(e);
+            const bg = this.backgroundImage;
+            this.paint.deselect();
+            this.backgroundSelected = !!bg && Math.abs(p.x-bg.left) <= bg.width/2 && Math.abs(p.y-bg.top) <= bg.height/2;
+            panel.sync();
+        });
         canvas.on("object:modified", ({ target }) => this.commit(target));
         canvas.on("mouse:up", ({ e }) => {
             if (!this.selected?.isEditing && e?.button === 0 && this.displayWrapper.contains(e.target)) this.focus();
@@ -119,6 +133,7 @@ export class FunCanvas {
             if (!this.container.contains(e.target)) return;
             const delta = e.deltaY || (e.shiftKey && e.deltaX);
             if (!delta) return;
+            if (this.paint.wheel(e, delta)) return;
             const stage = this.displayWrapper.contains(e.target);
             const key = e.target.closest?.("[data-field]")?.dataset.field;
             if (!stage && (!(key === "left" || key === "top") || !this.selected)) return;
@@ -165,7 +180,9 @@ export class FunCanvas {
                 this.focus();
                 return;
             }
-            if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "z" || key === "y")) {
+            if (this.paint.key(e, key)) {
+                // The drawing gesture or path consumed the key.
+            } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "z" || key === "y")) {
                 this.history.move(key === "y" || e.shiftKey ? 1 : -1);
             } else if (key === "delete" || key === "backspace") {
                 if (!e.repeat) this.removeSelection();
@@ -191,13 +208,21 @@ export class FunCanvas {
 
     pick(obj) {
         this.focus();
-        if (obj) this.canvas.setActiveObject(obj);
-        else this.canvas.discardActiveObject();
+        if (obj !== this.paint.current) this.paint.deselect();
+        if (obj && !obj.ink && !obj.isBackground) this.canvas.setActiveObject(obj);
+        else {
+            this.canvas.discardActiveObject();
+            this.backgroundSelected = !!obj?.isBackground;
+            this.paint.picked = obj?.ink ? obj : null;
+            this.history.rememberSelection(this.selected);
+            this.panel.sync();
+        }
         this.canvas.requestRenderAll();
     }
 
     preview(obj) {
         obj.setCoords();
+        this.paint.follow();
         this.canvas.requestRenderAll();
         this.panel.syncNumbers();
     }
@@ -205,6 +230,7 @@ export class FunCanvas {
     commit(obj, wheelAxis) {
         if (this.replacing || this.disposed) return;
         obj?.setCoords();
+        this.paint.follow(true);
         this.viewport.handles(true);
         this.canvas.requestRenderAll();
         this.syncMetadata();
@@ -217,14 +243,25 @@ export class FunCanvas {
             canvasWidth: this.canvasWidth, canvasHeight: this.canvasHeight,
             canvasBackgroundColor: this.backgroundColor, overlayReplacementPolicy: this.replacementPolicy,
         });
+        if (!this.pendingPainting) {
+            const doc = paintDocument(this);
+            if (doc) this.node.properties.canvasPainting = doc;
+            else delete this.node.properties.canvasPainting;
+        }
         this.node.setDirtyCanvas(true, true);
     }
 
     configure(props) {
+        this.pendingPainting = null;
+        try { this.pendingPainting = readPainting(props.canvasPainting); }
+        catch (error) { this.panel.notify(error.message || "无法读取绘画层", true); }
         this.backgroundColor = color(props.canvasBackgroundColor, this.backgroundColor);
         this.replacementPolicy = policy(props.overlayReplacementPolicy, this.replacementPolicy);
         this.canvas.backgroundColor = this.backgroundColor;
         this.setCanvasSize(props.canvasWidth, props.canvasHeight, true);
+        if (this.pendingPainting && !this.pendingPainting.inputs.length && !this.pendingPainting.gallery) {
+            this.restoreLocalScene(null);
+        }
         this.canvas.requestRenderAll();
         this.history.reset();
         this.panel.sync();
@@ -249,6 +286,14 @@ export class FunCanvas {
         this.finishText();
         if (this.canvas.getActiveObject()?.type === "activeSelection") this.canvas.discardActiveObject();
         for (const obj of this.layers.values()) {
+            if (obj.ink) {
+                if (obj.ink.owner === null) {
+                    const dx = obj.left * (w / this.canvasWidth - 1);
+                    const dy = obj.top * (h / this.canvasHeight - 1);
+                    obj.ink = { ...obj.ink, corners: obj.quad.map(p => ({ x:p.x+dx, y:p.y+dy })) };
+                }
+                continue;
+            }
             obj.left *= w / this.canvasWidth;
             obj.top *= h / this.canvasHeight;
             obj.setCoords();
@@ -294,15 +339,17 @@ export class FunCanvas {
     }
 
     toggleLayer(obj, key) {
-        if (this.canvas.getActiveObjects().includes(obj)) this.canvas.discardActiveObject();
+        if (this.canvas.getActiveObjects().includes(obj) || this.selected === obj) this.pick(null);
         obj[key] = !obj[key];
-        obj.selectable = obj.evented = !obj.locked && obj.visible;
+        obj.selectable = obj.evented = !obj.ink && !obj.locked && obj.visible;
         this.commit(obj);
     }
 
     removeSelection() {
-        const objects = this.canvas.getActiveObjects();
+        const objects = this.paint.picked ? [this.paint.picked] : this.canvas.getActiveObjects();
         if (!objects.length) return;
+        this.paint.deselect();
+        for (const obj of objects) this.paint.unlinkChildren(obj);
         this.canvas.discardActiveObject();
         for (const obj of objects) {
             this.layers.delete(obj.layerId);
@@ -375,6 +422,9 @@ export class FunCanvas {
     // Decode a replacement completely before touching the visible canvas. A bad
     // gallery file must never turn the last good image into a blank export.
     replaceScene(scene, keepView = false) {
+        const drawing = keepView && this.paint.current;
+        this.paint.deselect();
+        this.pendingPainting = null;
         this.replacing = true;
         try {
             this.panel.menus.close();
@@ -390,7 +440,8 @@ export class FunCanvas {
             }
             this.resize(scene.canvasWidth, scene.canvasHeight, keepView);
             this.nextLayerId = 1;
-            for (const { obj, props } of scene.layers) {
+            for (const { obj, props, ink } of scene.layers) {
+                if (ink) obj.ink = ink;
                 if (props) obj.set(structuredClone(props));
                 obj.dirty = true;
                 this.layers.set(obj.layerId, obj);
@@ -398,8 +449,10 @@ export class FunCanvas {
                 this.canvas.add(obj);
                 obj.setCoords();
             }
+            this.paint.follow(true);
             const active = this.layers.get(scene.active);
             if (active?.selectable) this.canvas.setActiveObject(active);
+            else if (active?.ink && !active.locked && active.visible) this.paint.picked = active;
         } finally {
             this.replacing = false;
         }
@@ -407,6 +460,7 @@ export class FunCanvas {
         this.viewport.watchScale();
         this.canvas.requestRenderAll();
         this.panel.sync();
+        if (drawing && drawing === this.paint.picked) this.paint.begin(drawing,true);
     }
 
     resetCanvas() {
@@ -417,11 +471,12 @@ export class FunCanvas {
         this.commit();
     }
 
-    async importImage(url) {
+    async importImage(url, galleryFile) {
         const revision = ++this.revision;
         try {
             const image = await decodeImage(url);
             if (revision !== this.revision || this.disposed) return;
+            image.galleryFile = galleryFile;
             this.replaceScene({
                 canvasWidth: image.width, canvasHeight: image.height, backgroundImage: image,
                 backgroundColor: this.backgroundColor, currentCanvasData: null, layers: [],
@@ -453,12 +508,25 @@ export class FunCanvas {
             return { obj };
         });
         this.replacementPolicy = policy(data.replacementPolicy, this.replacementPolicy);
-        this.replaceScene({
+        const scene = {
             canvasWidth: w, canvasHeight: h, backgroundImage: image,
             backgroundColor: color(data.backgroundColor, this.backgroundColor),
             currentCanvasData: data, layers, active: layers.at(-1)?.obj.layerId,
-        });
+        };
+        const doc = this.pendingPainting ?? paintDocument(this, false);
+        if (doc) restorePainting(this,doc,scene);
+        this.replaceScene(scene);
+        if (doc && doc.inputs.length && !matchingInputs(doc,data)) this.inputChanged = true;
         this.lastInputs = data;
+        this.history.reset();
+        this.panel.sync();
+    }
+
+    restoreLocalScene(backgroundImage) {
+        this.replaceScene(restorePainting(this,this.pendingPainting,{
+            canvasWidth: this.canvasWidth, canvasHeight: this.canvasHeight, backgroundImage,
+            backgroundColor: this.backgroundColor, layers: [], currentCanvasData: null,
+        }));
         this.history.reset();
         this.panel.sync();
     }
@@ -466,11 +534,20 @@ export class FunCanvas {
     async fetchAndApplyLatestData() {
         const revision = this.revision;
         try {
+            const gallery = this.pendingPainting?.gallery;
+            if (typeof gallery === "string" && /^FunCodeCanvas\/[^\\/]+\.(png|jpg|jpeg|webp|bmp|tiff?|gif)$/i.test(gallery)) {
+                const query = new URLSearchParams({ filename: gallery.split("/")[1], type: "input", subfolder: "FunCodeCanvas" });
+                const image = await decodeImage(this.api.apiURL("/view?" + query));
+                if (this.disposed || revision !== this.revision || !this.pendingPainting) return;
+                image.galleryFile = gallery;
+                this.restoreLocalScene(image);
+            }
             const res = await this.api.fetchApi("/funcode/canvas_payload?node_id=" + encodeURIComponent(this.node.id));
             if (!res.ok) return;
             const { payload } = await res.json();
             if (this.disposed || this.hasExportSlot || !payload) return;
             this.hasExportSlot = true;
+            if (this.pendingPainting && !matchingInputs(this.pendingPainting,payload)) return;
             if (revision === this.revision && this.isCanvasEmpty()) await this.applyCanvasData(payload);
         } catch {
             this.panel.notify("无法恢复上次画布，可重新载入上游", true);
@@ -502,15 +579,55 @@ export class FunCanvas {
 
     loadDone(error) {
         const button = this.panel.buttons.load;
-        if (error || button.disabled) this.panel.notify(error || "已载入", !!error);
+        if (error || this.inputChanged || button.disabled) this.panel.notify(error ||
+            (this.inputChanged ? "上游图像已更换，绘画层已保留，请核对位置" : "已载入"), !!error);
+        this.inputChanged = false;
         button.disabled = false;
         button.textContent = "载入";
         clearTimeout(this.loadTimer);
         this.loadTimer = null;
     }
 
-    async execute(data) {
-        if (this.disposed) return;
+    confirmedRevision() {
+        const accepted = this.lastExport;
+        if (this.loadTimer || this.pendingPainting || this.selected?.isEditing || this.canvas._currentTransform) return "";
+        return accepted?.edit === this.revision ? accepted.receipt : "";
+    }
+
+    watchExecution() {
+        // The small notification can be lost on reconnect. Also check once
+        // after queueing / reaching this node, scoped to the submitting client.
+        clearTimeout(this.requestTimer);
+        this.requestTimer = setTimeout(() => this.fetchRequest(), 1000);
+    }
+
+    async fetchRequest(ticket, retry = true) {
+        if (this.disposed || (ticket && ticket === this.lastRequestId)) return;
+        const query = new URLSearchParams({ node_id: this.node.id });
+        if (ticket) query.set("request_id", ticket);
+        else if (this.api.clientId) query.set("client_id", this.api.clientId);
+        else return;
+        try {
+            const res = await this.api.fetchApi("/funcode/canvas_request?" + query, { cache: "no-store" });
+            if (res.status === 404) return; // backend predating request ids
+            if (!res.ok) throw new Error("无法获取画布合成请求");
+            const job = await res.json();
+            if (job.pending) await this.execute(job.canvas_data, job.request_id);
+        } catch (error) {
+            if (this.disposed) return;
+            if (retry) {
+                clearTimeout(this.requestTimer);
+                this.requestTimer = setTimeout(() => this.fetchRequest(ticket, false), 1300);
+            } else if (ticket || this.loadTimer) {
+                await this.failRequest(ticket, error.message || "获取画布请求失败，请检查 ComfyUI 连接");
+            }
+        }
+    }
+
+    async execute(data, requestId) {
+        if (this.disposed || (requestId && requestId === this.lastRequestId)) return;
+        this.lastRequestId = requestId;
+        clearTimeout(this.requestTimer);
         this.hasExportSlot = true;
         clearTimeout(this.exportTimer);
         this.exportTimer = null;
@@ -518,13 +635,27 @@ export class FunCanvas {
         try {
             const reload = this.loadTimer && (!this.currentCanvasData || this.isCanvasEmpty());
             await this.applyCanvasData(data, reload);
-            if (this.disposed) return;
+            if (this.disposed) throw new Error("画布已关闭，请打开原工作流后重试");
+            if (this.pendingPainting || (data && data !== this.lastInputs && !sameInputs(data, this.lastInputs))) {
+                throw new Error("原图尚未载入完成，请重新载入");
+            }
             // An execution is waiting on a fresh PNG, never the debounce timer.
-            await this.exportToServer();
+            await this.exportToServer(requestId);
             this.loadDone();
         } catch (error) {
-            this.loadDone(error.message || "画布同步失败");
+            await this.failRequest(requestId, error.message || "画布同步失败");
         }
+    }
+
+    async failRequest(requestId, message) {
+        if (!this.disposed) this.loadDone(message);
+        if (!requestId) return;
+        // Release the waiting backend immediately even when rendering failed
+        // before the browser could generate a PNG.
+        await this.api.fetchApi("/funcode/canvas_export", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ node_id: String(this.node.id), request_id: requestId, error: message.slice(0, 240) }),
+        }).catch(() => {});
     }
 
     scheduleExport() {
@@ -541,21 +672,30 @@ export class FunCanvas {
         // Fabric 4 exports through renderCanvas on a temporary surface, which
         // cancels the pending screen frame. Paint it before exporting the PNG.
         if (this.canvas.isRendering) this.canvas.renderAll();
-        const image_b64 = this.canvas.toDataURL({ format: "png" });
+        const image_b64 = this.paint.exportPNG();
         if (!image_b64.startsWith("data:image/png")) throw new Error("PNG 导出失败，请检查画布尺寸");
         const response = await this.api.fetchApi("/funcode/canvas_" + path, {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...fields, image_b64 }),
         });
-        if (!response.ok) throw new Error("画布同步失败，请检查 ComfyUI 连接");
+        if (response.status === 413) throw new Error("画布数据超过 ComfyUI 的上传大小限制，请检查画布尺寸");
+        if (!response.ok) throw new Error("画布同步失败，请检查 ComfyUI 连接（HTTP " + response.status + "）");
         return response;
     }
 
-    async exportToServer() {
+    async exportToServer(requestId) {
         if (!this.hasExportSlot || this.disposed) return;
-        const send = () => {
-            if (this.disposed) return;
-            return this.send("export", { node_id: String(this.node.id), payload: payloadFor(this) });
+        const send = async () => {
+            if (this.disposed) {
+                if (requestId) throw new Error("画布已关闭，请打开原工作流后重试");
+                return;
+            }
+            const edit = this.revision;
+            const response = await this.send("export", {
+                node_id: String(this.node.id), payload: payloadFor(this), request_id: requestId,
+            });
+            const { revision } = await response.json();
+            if (revision && edit === this.revision) this.lastExport = { edit, receipt: revision };
         };
         // Serialize writes so a slow older request cannot overwrite a later edit.
         this.exportTask = (this.exportTask ?? Promise.resolve()).then(send, send);
@@ -565,6 +705,7 @@ export class FunCanvas {
     async saveCanvas() {
         const button = this.panel.buttons.save;
         if (button.disabled) return;
+        if (this.pendingPainting) return this.panel.notify("请先载入原图，恢复绘画层后再保存");
         button.disabled = true;
         try {
             const response = await this.send("save", { filename: "canvas_" + Date.now() + ".png" });
@@ -582,7 +723,9 @@ export class FunCanvas {
 
     dispose() {
         this.disposed = true;
+        this.paint.dispose();
         this.events.abort();
+        clearTimeout(this.requestTimer);
         clearTimeout(this.loadTimer);
         clearTimeout(this.exportTimer);
         this.finishText();

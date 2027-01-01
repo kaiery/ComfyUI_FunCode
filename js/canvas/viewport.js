@@ -241,11 +241,12 @@ export class CanvasViewport {
         this.bitmap.style.transform = "translate(-50%, -50%) translate(" + this.x + "px," + this.y +
             "px) scale(" + this.scale + ")";
         this.placeFit();
+        this.editor.paint?.surface.layout();
     }
 
     watchScale() {
         this.transforms.disconnect();
-        if (!this.editor.canvas.getActiveObject()) return;
+        if (!this.editor.canvas.getActiveObject() && !this.editor.paint?.current) return;
         if (!this.expanded) {
             // Graph zoom changes ancestor transforms, not the observed layout size.
             for (let el = this.stage.parentElement; el && el !== document.body; el = el.parentElement) {
@@ -257,6 +258,7 @@ export class CanvasViewport {
 
     handles(force = false) {
         const obj = this.editor.canvas.getActiveObject();
+        if (!force) this.editor.paint?.surface.layout();
         if (!obj) return this.selection.draw(null);
         const image = this.bitmap.getBoundingClientRect();
         const scale = image.width / this.editor.canvasWidth;

@@ -36,7 +36,7 @@ function properties(obj) {
 
 function capture(editor) {
     const layers = editor.canvas.getObjects().map(obj => ({
-        obj, props: inCanvasSpace(obj, properties),
+        obj, props: inCanvasSpace(obj, properties), ink: obj.ink,
     }));
     const { canvasWidth, canvasHeight, backgroundColor, backgroundImage, currentCanvasData } = editor;
     return {
@@ -48,8 +48,9 @@ function capture(editor) {
 function same(a, b) {
     return a && a.canvasWidth === b.canvasWidth && a.canvasHeight === b.canvasHeight &&
         a.backgroundColor === b.backgroundColor && a.backgroundImage === b.backgroundImage &&
-        a.layers.length === b.layers.length && a.layers.every(({ obj, props }, index) =>
-            obj === b.layers[index].obj && JSON.stringify(props) === JSON.stringify(b.layers[index].props));
+        a.layers.length === b.layers.length && a.layers.every(({ obj, props, ink }, index) =>
+            obj === b.layers[index].obj && ink === b.layers[index].ink &&
+            JSON.stringify(props) === JSON.stringify(b.layers[index].props));
 }
 
 // History is local to this editor. Keep image references, never a PNG per operation.
@@ -96,6 +97,7 @@ export class CanvasHistory {
     move(delta) {
         this.lastWheel = null;
         const editor = this.editor;
+        if (editor.paint.movePath(delta)) return;
         editor.finishText();
         const target = this.states[this.index + delta];
         if (!target) return;
@@ -115,7 +117,7 @@ export function payloadFor(editor) {
         replacementPolicy: editor.replacementPolicy,
         layers: (base?.layers ?? []).map(layer => {
             const obj = editor.layers.get(Number(layer.id));
-            return obj?.type === "image"
+            return obj?.type === "image" && !obj.ink
                 ? { ...layer, transform: inCanvasSpace(obj, snapshotTransform) }
                 : layer;
         }),

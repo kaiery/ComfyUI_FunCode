@@ -2,12 +2,21 @@ import os
 import json
 import base64
 import hashlib
-import time
+import logging
 from io import BytesIO
+from threading import Event, Lock
+from uuid import uuid4
+
 import numpy as np
 import torch
 from PIL import Image
 import folder_paths
+
+
+_CANVAS_TIMEOUT = 30
+_canvas_lock = Lock()
+_waiting = {}
+
 
 try:
     import aiohttp.web
@@ -19,33 +28,69 @@ try:
     @PromptServer.instance.routes.post("/funcode/canvas_export")
     async def funcode_canvas_export(request):
         data = await request.json()
-        node_id = data.get('node_id')
-        image_b64 = data.get('image_b64')
-        payload = data.get('payload')
-        if not node_id or not image_b64:
-            return aiohttp.web.json_response({"status": "error"}, status=400)
-        if ',' in image_b64:
-            image_b64 = image_b64.split(',')[1]
-        try:
-            img_bytes = base64.b64decode(image_b64)
-            with BytesIO(img_bytes) as bio:
-                img = Image.open(bio)
-                if img.mode != 'RGB':
-                    img = img.convert('RGB')
-                arr = np.array(img).astype(np.float32) / 255.0
-                tensor = torch.from_numpy(arr)[None,]
-        except Exception:
-            return aiohttp.web.json_response({"status": "error"}, status=400)
+        node_id = str(data.get("node_id", ""))
+        request_id = data.get("request_id")
         storage = PromptServer.instance._funcode_canvas_storage
-        info = storage.get(node_id)
-        if not info:
-            return aiohttp.web.json_response({"status": "error"}, status=400)
-        info["image"] = tensor
-        if isinstance(payload, dict):
-            info["payload"] = payload
-        info["last_update"] = time.time()
-        info["event"].set()
-        return aiohttp.web.json_response({"status": "ok"})
+        with _canvas_lock:
+            pending = _waiting.get(node_id)
+            if request_id and (not pending or request_id != pending["id"] or pending["event"].is_set()):
+                return aiohttp.web.json_response({"status": "expired"}, status=409)
+            # A debounced edit may finish after a new job starts. It is not
+            # that job's reply. Only legacy clients lack a request id.
+            reply = pending if pending and (request_id or pending["legacy"]) else None
+            if not reply and node_id not in storage:
+                return aiohttp.web.json_response({"status": "not_loaded"}, status=409)
+            if data.get("error"):
+                if not reply or not request_id:
+                    return aiohttp.web.json_response({"status": "error"}, status=400)
+                reply["error"] = str(data["error"])[:240]
+                reply["event"].set()
+                return aiohttp.web.json_response({"status": "ok"})
+
+        image_b64 = data.get("image_b64")
+        try:
+            if not isinstance(image_b64, str) or not image_b64:
+                raise ValueError("Missing PNG")
+            img_bytes = base64.b64decode(image_b64.partition(",")[2] if "," in image_b64 else image_b64)
+            with Image.open(BytesIO(img_bytes)) as img:
+                arr = np.array(img.convert("RGB"), dtype=np.float32) / 255.0
+                tensor = torch.from_numpy(arr)[None,]
+        except (ValueError, OSError, Image.DecompressionBombError):
+            if reply:
+                reply["error"] = "浏览器回传的画布图片无法解码，请检查画布尺寸后重试。"
+                reply["event"].set()
+            return aiohttp.web.json_response({"status": "invalid_image"}, status=400)
+
+        revision = uuid4().hex
+        with _canvas_lock:
+            if reply and (_waiting.get(node_id) is not reply or reply["event"].is_set()):
+                return aiohttp.web.json_response({"status": "expired"}, status=409)
+            payload = data.get("payload")
+            if not isinstance(payload, dict):
+                payload = (reply or storage.get(node_id, {})).get("payload")
+            storage[node_id] = {"image": tensor, "payload": payload, "revision": revision}
+            if reply:
+                reply["image"] = tensor
+                reply["event"].set()
+        return aiohttp.web.json_response({"status": "ok", "revision": revision})
+
+    @PromptServer.instance.routes.get("/funcode/canvas_request")
+    async def funcode_canvas_request(request):
+        # The websocket only needs to carry the request id. A browser that
+        # missed that notification can retrieve its pending work over HTTP.
+        with _canvas_lock:
+            job = _waiting.get(request.query.get("node_id"))
+            if not job or job["event"].is_set():
+                return aiohttp.web.json_response({"pending": False})
+            ticket = request.query.get("request_id")
+            if ticket:
+                if ticket != job["id"]:
+                    return aiohttp.web.json_response({"pending": False})
+            elif not job["client_id"] or request.query.get("client_id") != job["client_id"]:
+                return aiohttp.web.json_response({"pending": False})
+        return aiohttp.web.json_response({
+            "pending": True, "request_id": job["id"], "canvas_data": job["payload"],
+        })
 
     @PromptServer.instance.routes.post("/funcode/canvas_save")
     async def funcode_canvas_save(request):
@@ -95,8 +140,8 @@ try:
         info = storage.get(node_id)
         payload = info.get("payload") if info else None
         return aiohttp.web.json_response({"status": "ok", "payload": payload})
-except Exception:
-    pass
+except (ImportError, AttributeError):
+    logging.exception("Canvas Editor FunCode: could not register canvas routes")
 
 
 def _tensor_to_image_data(t):
@@ -128,6 +173,29 @@ def _same_layer_content(layer, previous_layer):
     image = layer.get("image")
     previous_image = previous_layer.get("image")
     return isinstance(image, str) and image == previous_image
+
+
+def _same_canvas_inputs(current, saved):
+    # Match source images, not user-adjustable transforms or canvas size.
+    if not isinstance(saved, dict):
+        return False
+    current = current or {}
+    background, old_background = current.get("background"), saved.get("background")
+    if (background is None) != (old_background is None):
+        return False
+    if background is not None and (
+        not isinstance(background, dict) or not isinstance(old_background, dict)
+        or not _same_layer_content(background, old_background)
+    ):
+        return False
+    layers, old_layers = current.get("layers", []), saved.get("layers", [])
+    if not isinstance(layers, list) or not isinstance(old_layers, list):
+        return False
+    return len(layers) == len(old_layers) and all(
+        isinstance(layer, dict) and isinstance(old, dict)
+        and layer.get("id") == old.get("id") and _same_layer_content(layer, old)
+        for layer, old in zip(layers, old_layers)
+    )
 
 
 def _preserve_visual_size(transform, old_size, new_size):
@@ -285,14 +353,11 @@ class CanvasDataFunCodeNode:
 
 
 class CanvasEditorFunCodeNode:
-    def __init__(self):
-        self.node_id = None
-
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {},
-            "hidden": {"unique_id": "UNIQUE_ID"},
+            "hidden": {"unique_id": "UNIQUE_ID", "canvas_revision": "STRING"},
             "optional": {
                 "canvas_data": ("CANVAS_DATA", {"forceInput": True}),
             }
@@ -305,35 +370,69 @@ class CanvasEditorFunCodeNode:
     OUTPUT_NODE = True
 
     @classmethod
-    def IS_CHANGED(cls, unique_id, **kwargs):
-        storage = PromptServer.instance._funcode_canvas_storage
-        info = storage.get(unique_id)
-        if info and "last_update" in info:
-            return float(info["last_update"])
+    def IS_CHANGED(cls, unique_id, canvas_revision=None, **kwargs):
+        # ComfyUI also keys its cache on the upstream graph. A manual load,
+        # a pending edit or a different browser must always contact the editor.
+        info = PromptServer.instance._funcode_canvas_storage.get(str(unique_id))
+        if canvas_revision and info and canvas_revision == info.get("revision"):
+            return canvas_revision
         return float("nan")
 
-    def canvas_execute(self, unique_id, canvas_data=None):
+    def canvas_execute(self, unique_id, canvas_data=None, canvas_revision=None):
+        node_id = str(unique_id)
+        server = PromptServer.instance
+        storage = server._funcode_canvas_storage
+        label = f"Canvas Editor FunCode #{node_id}"
         try:
-            from threading import Event
-            self.node_id = unique_id
-            event = Event()
-            storage = PromptServer.instance._funcode_canvas_storage
-            prev_info = storage.get(unique_id)
-            prev_payload = prev_info.get("payload") if isinstance(prev_info, dict) else None
-            storage[unique_id] = {"event": event, "image": None, "payload": None}
-            payload = None
-            if canvas_data:
-                try:
-                    payload = json.loads(canvas_data)
-                except Exception:
-                    payload = None
-            payload = _merge_layer_transforms(payload, prev_payload)
-            storage[unique_id]["payload"] = payload
-            PromptServer.instance.send_sync("funcode_canvas_update", {"node_id": unique_id, "canvas_data": payload})
-            if not event.wait(timeout=30):
-                return None
-            info = storage.get(unique_id)
-            img = info.get("image") if info else None
-            return img, 
-        except Exception:
-            return None,
+            payload = json.loads(canvas_data) if canvas_data else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} 无法解析画布数据，请重新载入上游图像。") from exc
+        if payload is not None and not isinstance(payload, dict):
+            raise ValueError(f"{label} 收到无效的画布数据，请重新载入上游图像。")
+
+        with _canvas_lock:
+            previous = storage.get(node_id, {})
+            # Only reuse an acknowledged composite of this exact edit AND
+            # these inputs. A node number alone is shared across workflows.
+            if (canvas_revision and canvas_revision == previous.get("revision")
+                    and previous.get("image") is not None
+                    and _same_canvas_inputs(payload, previous.get("payload"))):
+                return (previous["image"],)
+            if node_id in _waiting:
+                raise RuntimeError(f"{label} 已在等待上一次合成，请稍后重试。")
+            job = {
+                "id": uuid4().hex,
+                "client_id": getattr(server, "client_id", None) or None,
+                "legacy": canvas_revision is None,
+                "event": Event(),
+                "payload": _merge_layer_transforms(payload, previous.get("payload")),
+            }
+            _waiting[node_id] = job
+
+        try:
+            message = {"node_id": node_id, "request_id": job["id"]}
+            if job["legacy"]:
+                message["canvas_data"] = job["payload"]
+            if not job["client_id"] and not getattr(server, "sockets", True):
+                raise RuntimeError(f"{label} 没有已连接的画布页面，请在浏览器中打开工作流后重试。")
+            server.send_sync("funcode_canvas_update", message, job["client_id"])
+            # Re-notify once after a transient disconnect. The same ticket
+            # deduplicates the retry. Keep the original total wait budget.
+            remaining = _CANVAS_TIMEOUT
+            if not job["legacy"] and remaining > 3:
+                if not job["event"].wait(timeout=3):
+                    server.send_sync("funcode_canvas_update", message, job["client_id"])
+                remaining -= 3
+            if not job["event"].wait(timeout=remaining):
+                raise RuntimeError(
+                    f"{label} 等待浏览器回传合成图超时（{_CANVAS_TIMEOUT} 秒）。"
+                    "请打开包含该节点的工作流，确认 ComfyUI 已连接，点击「载入」后重试。"
+                )
+            if job.get("error") or job.get("image") is None:
+                reason = job.get("error") or "浏览器未返回合成图，请重新载入后重试。"
+                raise RuntimeError(f"{label} 合成失败。{reason}")
+            return (job["image"],)
+        finally:
+            # A failed job must never replace the last usable snapshot.
+            with _canvas_lock:
+                _waiting.pop(node_id, None)

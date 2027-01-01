@@ -73,6 +73,8 @@ function placeHelp(menu, anchor, root) {
 }
 
 const headings = {
+    add: "新建图层", newInk: "新建空层", inkSize: "绘画层尺寸", inkLink: "更改跟随对象",
+    paths: "选区工具", selection: "选区操作", outline: "描边设置",
     policy: "换图后如何摆放叠加图", size: "画布设置", file: "画布菜单", layers: "图层",
     layer: "图层操作", context: "图层操作", transform: "复制与重置图层参数", center: "居中",
     flip: "翻转", textBg: "文字底色", help: "操作提示",
@@ -122,7 +124,9 @@ export class CanvasMenus {
             run("水平翻转", () => editor.flip("flipX")),
             run("垂直翻转", () => editor.flip("flipY")),
         );
-        if (key === "help") {
+        if (["add","newInk","inkSize","inkLink","paths","selection","outline"].includes(key)) {
+            editor.paint.panel.menu(key,menu,run,section,anchor);
+        } else if (key === "help") {
             this.help(menu);
         } else if (key === "layers") {
             this.panel.renderList(menu);
@@ -193,13 +197,29 @@ export class CanvasMenus {
                     run("隐藏图层", () => editor.toggleLayer(obj, "visible")),
                     run("锁定图层", () => editor.toggleLayer(obj, "locked")),
                 );
-                section("位置与形状");
-                flip();
-                center();
-                if (obj.type === "image") menu.append(run(editor.warpEditingObject ? "完成变形" : "四角变形", () => editor.toggleWarp()));
-                if (obj.type === "i-text") menu.append(run("编辑文字", () => editor.editText(obj)));
-                menu.append(command("复制 / 重置参数…", () => this.open("transform", menu.getBoundingClientRect())));
-                menu.append(run("还原位置与形状", () => editor.resetTransform("all")));
+                if (obj.ink) {
+                    section("绘画层");
+                    const paint = editor.paint;
+                    menu.append(
+                        run(paint.current ? "完成绘制" : "继续绘制", () => paint.current ? paint.stop() : paint.begin(obj)),
+                        run("调整尺寸…", () => this.open("inkSize",anchor)),
+                        run("更改跟随…", () => this.open("inkLink",anchor)),
+                        run("取消跟随", () => paint.link(obj,null),!paint.owner(obj)),
+                        run("编辑上次路径", () => {
+                            if (!paint.current) paint.begin(obj);
+                            paint.editLastPath();
+                        }, !obj.ink.commands.some(c => c.selection && ["fill","outline","clear"].includes(c.type))),
+                        run("清空本层", () => paint.clear(), !obj.ink.commands.length),
+                    );
+                } else {
+                    section("位置与形状");
+                    flip();
+                    center();
+                    if (obj.type === "image") menu.append(run(editor.warpEditingObject ? "完成变形" : "四角变形", () => editor.toggleWarp()));
+                    if (obj.type === "i-text") menu.append(run("编辑文字", () => editor.editText(obj)));
+                    menu.append(command("复制 / 重置参数…", () => this.open("transform", menu.getBoundingClientRect())));
+                    menu.append(run("还原位置与形状", () => editor.resetTransform("all")));
+                }
             }
             menu.append(run(obj ? "删除图层" : "删除所选图层", () => editor.removeSelection()));
             menu.lastChild.className = "ce-danger";
@@ -254,10 +274,22 @@ export class CanvasMenus {
                 <dt>编辑文字</dt><dd>双击文字</dd>
                 <dt>图层菜单</dt><dd>右键点击图层</dd>
             </dl>
+            <h3>空层与绘制</h3>
+            <dl>
+                <dt>新建空层</dt><dd>先点底图或叠加图，再点「＋ → 空层」<small>绘画层随原图移动、缩放和旋转，可单独调层级</small></dd>
+                <dt>继续绘制</dt><dd>预览时点击会穿透绘画层。请从图层列表选择绘画层，点「继续绘制」<small>绘制时暂隐上方图层，完成后恢复。保存和运行仍输出完整合成图</small></dd>
+                <dt>画笔 / 橡皮</dt><dd>B / E　方括号 [ ] 调笔径<small>Shift 单击连直线，Alt 单击取色。按住空格拖动可平移</small></dd>
+                <dt>钢笔路径 P</dt><dd>单击画直线，按住拖出曲线。点起点或按 Enter 闭合<small>拖锚点或手柄修形，点击边线插点，退格删除锚点</small></dd>
+                <dt>套索与形状</dt><dd>点钢笔旁的箭头，选择多边形、自由套索、矩形或椭圆。用「选区」添加、减去或反选</dd>
+                <dt>填充与描边</dt><dd>选区闭合后可填色或描边，图层菜单可编辑上次路径。选区也能限制画笔和油漆桶</dd>
+                <dt>油漆桶 G</dt><dd>默认从跟随图层取样，只向当前绘画层写入颜色</dd>
+                <dt>取消操作</dt><dd>Esc 依次取消笔画、选区和绘制。Ctrl + D 取消选区</dd>
+            </dl>
             <h3>载入与保存</h3>
             <dl>
                 <dt>载入</dt><dd>读取上游图像<small>旁边的箭头可设置换图后的摆放方式</small></dd>
                 <dt>保存</dt><dd>将当前画面合成一张 PNG<small>保存在 input/FunCodeCanvas</small></dd>
+                <dt>保留绘画层</dt><dd>保存 ComfyUI 工作流，保留已确认的笔画与路径<small>请保留上游原图或图库文件。重开后如提示等待上游，点「载入」</small></dd>
                 <dt>图库</dt><dd>预览合成图，可用作新背景<small>无法恢复分层。窄屏可从「…」打开</small></dd>
             </dl>
             <h3>微调与快捷键</h3>
@@ -466,7 +498,7 @@ export class CanvasMenus {
             image.src = src;
             apply.onclick = () => this.confirm("替换画布", () => {
                 dialog.close();
-                editor.importImage(src);
+                editor.importImage(src, "FunCodeCanvas/" + filename);
             });
         };
 

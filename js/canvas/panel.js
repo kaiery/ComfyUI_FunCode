@@ -2,6 +2,7 @@ import { bindNumber, fields } from "./transforms.js";
 import { CanvasMenus, policyNames } from "./menus.js";
 
 const icons = {
+    add: "M12 4v16M4 12h16",
     undo: "M9 5 3 11l6 6M4 11h10a5 5 0 0 1 0 10h-3",
     redo: "m15 5 6 6-6 6m5-6H10a5 5 0 0 0 0 10h3",
     expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
@@ -47,7 +48,7 @@ function markup() {
             ${action("load", "从上游 Canvas Data 载入图像", "载入")}
             ${action("policy", "设置叠加图换图方式", arrow)}
         </div>
-        ${action("text", "添加文字", "＋文字")}
+        ${action("add", "新建文字或空层")}
         ${action("undo", "撤销")}
         ${action("redo", "重做")}
         ${action("size", "画布尺寸和背景颜色", '<span></span>' + arrow)}
@@ -117,6 +118,8 @@ function markup() {
 }
 
 function layerName(obj) {
+    if (obj.ink) return "绘画层 " + obj.ink.number;
+    if (obj.isBackground) return "背景图";
     return obj.type === "i-text" ? (obj.text.trim().split("\n")[0] || "文字").slice(0, 32) : "overlay" + obj.layerId;
 }
 
@@ -127,6 +130,7 @@ function thumbnail(obj) {
         return t;
     }
     const image = document.createElement("canvas");
+    if (obj.ink) image.className = "ce-checker";
     image.width = image.height = 64;
     const scale = 64 / Math.max(obj.width, obj.height);
     const w = obj.width * scale, h = obj.height * scale;
@@ -185,7 +189,6 @@ export class CanvasPanel {
         this.buttons.style.setAttribute("aria-pressed", "true");
         const handlers = {
             load: () => editor.load(),
-            text: () => editor.addTextLayer(),
             undo: () => editor.history.move(-1),
             redo: () => editor.history.move(1),
             save: () => editor.saveCanvas(),
@@ -274,25 +277,28 @@ export class CanvasPanel {
         const text = obj?.type === "i-text";
         const warp = !!editor.warpEditingObject;
         this.text.hidden = !text || this.textTransform;
-        this.root.querySelector(".ce-transform").hidden = !obj || !this.text.hidden;
+        this.root.querySelector(".ce-transform").hidden = !obj || !!obj.ink || !this.text.hidden;
         const empty = this.root.querySelector(".ce-empty");
         empty.hidden = !!obj;
-        empty.textContent = count > 1 ? "拖动或缩放选区，单选后可编辑属性" :
+        empty.textContent = editor.pendingPainting ? "已保留绘画数据，点「载入」恢复上游图像" :
+            editor.backgroundSelected ? "已选底图 · 点「＋」新建跟随底图的空层" :
+            count > 1 ? "拖动或缩放选区，单选后可编辑属性" :
             editor.layers.size ? "点选画面或从图层列表选择一层" :
                 editor.backgroundImage ? "背景图已载入 · 可添加文字或调整画布尺寸" : "载入上游图像、添加文字，或从图库打开合成图";
         this.layer.classList.toggle("ce-idle", !obj);
         const name = b.layers.querySelector(".ce-name");
         const label = name.querySelector("span") ?? document.createElement("span");
-        label.textContent = obj ? layerName(obj) : count ? "已选 " + count + " 层" : "图层 (" + editor.layers.size + ")";
-        if (this.previewObject !== obj || !label.isConnected) {
-            name.replaceChildren(...(obj ? [thumbnail(obj), label] : [label]));
-            this.previewObject = obj;
+        const shown = obj ?? (editor.backgroundSelected ? editor.backgroundImage : null);
+        label.textContent = shown ? layerName(shown) : count ? "已选 " + count + " 层" : "图层 (" + editor.layers.size + ")";
+        if (this.previewObject !== shown || !label.isConnected || shown?.ink) {
+            name.replaceChildren(...(shown ? [thumbnail(shown), label] : [label]));
+            this.previewObject = shown;
         }
         b.layers.disabled = !editor.layers.size && !editor.backgroundImage;
         const objects = editor.canvas.getObjects();
         b.up.disabled = !obj || objects.at(-1) === obj;
         b.down.disabled = !obj || objects[0] === obj;
-        b.layer.disabled = !count;
+        b.layer.disabled = !count && !obj;
         bindAppearance(editor, this.layer, obj);
         b.size.querySelector("span").textContent = editor.canvasWidth + " × " + editor.canvasHeight;
         b.policy.title = "同一输入换图后 · " + policyNames[editor.replacementPolicy];
@@ -313,20 +319,25 @@ export class CanvasPanel {
             b.textBg.firstChild.style.background = obj.backgroundColor || "";
         }
         this.syncNumbers();
+        editor.paint.panel.sync();
         if (editor.viewport.expanded) this.renderList(this.sidebar);
     }
 
     renderList(root) {
         const editor = this.editor;
         const active = editor.canvas.getActiveObjects();
+        if (editor.paint.picked) active.push(editor.paint.picked);
+        if (editor.backgroundSelected && editor.backgroundImage) active.push(editor.backgroundImage);
         const objects = editor.canvas.getObjects().reverse();
+        const drawingIndex = objects.indexOf(editor.paint.current);
         if (editor.backgroundImage) objects.push(editor.backgroundImage);
         // A blur commits before the following click. Replacing the target row
         // during that commit eats the click, so keep stable rows in the sidebar.
         if (root === this.sidebar) {
             const rows = this.sidebarRows;
-            if (rows?.length === objects.length && rows.every(({ obj, visible, locked }, i) =>
-                obj === objects[i] && visible === obj.visible && locked === obj.locked)) {
+            if (this.sidebarDrawingIndex === drawingIndex && rows?.length === objects.length &&
+                rows.every(({ obj, visible, locked, ink }, i) =>
+                    obj === objects[i] && visible === obj.visible && locked === obj.locked && ink === obj.ink)) {
                 rows.forEach(({ obj, row, title, name }) => {
                     row.toggleAttribute("data-selected", active.includes(obj));
                     if (obj.type === "i-text") name.title = title.textContent = layerName(obj);
@@ -334,9 +345,10 @@ export class CanvasPanel {
                 return;
             }
             this.sidebarRows = [];
+            this.sidebarDrawingIndex = drawingIndex;
         }
         root.replaceChildren();
-        for (const obj of objects) {
+        for (const [index, obj] of objects.entries()) {
             const row = document.createElement("div");
             row.className = "ce-item";
             row.toggleAttribute("data-selected", active.includes(obj));
@@ -345,18 +357,32 @@ export class CanvasPanel {
             title.textContent = obj.isBackground ? "背景图" : layerName(obj);
             name.title = title.textContent;
             name.append(thumbnail(obj), title);
+            if (obj.ink && obj.ink.owner !== null) {
+                const owner = editor.paint.owner(obj);
+                const link = document.createElement("small");
+                link.textContent = "跟随 " + (owner ? layerName(owner) : "画布");
+                link.title = link.textContent;
+                name.append(link);
+            }
             if (obj.type === "i-text") {
                 const id = document.createElement("small");
                 id.textContent = "T" + obj.layerId;
                 name.append(id);
             }
             row.append(name);
-            name.disabled = !!obj.isBackground || obj.locked || !obj.visible;
+            if (index < drawingIndex && obj.visible) {
+                const note = document.createElement("small");
+                note.className = "ce-paint-hidden";
+                note.textContent = "暂隐";
+                note.title = "绘制期间暂时隐藏，退出绘制后恢复显示";
+                row.append(note);
+            }
+            name.disabled = !!obj.locked || !obj.visible;
+            name.onclick = () => {
+                this.menus.close();
+                editor.pick(obj);
+            };
             if (!obj.isBackground) {
-                name.onclick = () => {
-                    this.menus.close();
-                    editor.pick(obj);
-                };
                 for (const [key, state, label] of [
                     ["visible", obj.visible ? "visible" : "hidden", obj.visible ? "隐藏" : "显示"],
                     ["locked", obj.locked ? "locked" : "unlocked", obj.locked ? "解锁" : "锁定"],
@@ -374,7 +400,7 @@ export class CanvasPanel {
             } else row.append("背景");
             root.append(row);
             if (root === this.sidebar) {
-                this.sidebarRows.push({ obj, visible: obj.visible, locked: obj.locked, row, title, name });
+                this.sidebarRows.push({ obj, visible: obj.visible, locked: obj.locked, ink: obj.ink, row, title, name });
             }
         }
         if (!objects.length) root.textContent = "暂无图层";

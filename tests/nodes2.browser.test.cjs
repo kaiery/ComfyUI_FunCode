@@ -298,8 +298,12 @@ for (const vue of [false, true]) {
 
     await t.test("canvas fits both orientations and text controls stay inside the node", async () => {
       await create(canvasType);
-      const text = page.getByRole("button", { name: "添加文字", exact: true });
-      await text.waitFor();
+      const add = page.getByRole("button", { name: "新建文字或空层", exact: true });
+      const addText = async () => {
+        await add.click();
+        await page.getByRole("button", { name: "＋ 文字", exact: true }).click();
+      };
+      await add.waitFor();
       assert.equal(await page.locator('.lg-node[data-node-type="CanvasEditorFunCodeNode"]').count(), vue ? 1 : 0);
       for (const [w, h] of [[1920, 1080], [1080, 1920]]) {
         await page.evaluate(([w, h]) => {
@@ -314,7 +318,7 @@ for (const vue of [false, true]) {
             image.right <= bounds.right && image.top >= bounds.top && image.bottom <= bounds.bottom;
         }, [w, h]);
         const before = await page.locator(".ce-stage").boundingBox();
-        await text.click();
+        await addText();
         await page.keyboard.insertText("画布测试");
         await page.keyboard.press("Escape");
         assert.deepEqual(await page.locator(".ce-stage").boundingBox(), before);
@@ -331,7 +335,7 @@ for (const vue of [false, true]) {
         assert.deepEqual(await page.locator(".ce-stage").boundingBox(), before);
       }
       await page.evaluate(() => window.comfyAPI.app.app.graph._nodes[0].setSize([344, 458]));
-      await text.click();
+      await addText();
       assert.ok(await page.locator(".ce-text").isVisible());
       assert.ok(await page.locator(".ce-panel").evaluate(el => el.scrollWidth <= el.clientWidth));
     });

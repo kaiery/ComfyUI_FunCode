@@ -1,4 +1,5 @@
 @import url("../node_actions.css");
+@import url("./paint.css");
 
 .fc-ce {
     --ce-bg: var(--comfy-menu-bg, var(--popover, Canvas));

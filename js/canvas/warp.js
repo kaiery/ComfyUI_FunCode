@@ -24,7 +24,7 @@ export const isDefaultWarpCorners = (corners) => {
     ));
 };
 
-const bilinearWarpPoint = (corners, u, v) => {
+export const bilinearWarpPoint = (corners, u, v) => {
     const topWeight = 1 - v;
     const leftWeight = 1 - u;
     return {
@@ -68,6 +68,41 @@ const drawWarpTriangle = (ctx, image, sourceRect, source, target) => {
     ctx.restore();
 };
 
+const warped = new WeakMap();
+
+// On a transparent surface source-over would blend the two fractional edge
+// coverages twice, leaving a hairline through every neighbouring triangle.
+// Add their premultiplied coverage, then composite the whole layer once.
+function warpSurface(object, ctx, image, corners) {
+    const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    const w = Math.max(1, Math.max(...xs)-x), h = Math.max(1, Math.max(...ys)-y);
+    const m = ctx.getTransform();
+    const scale = Math.min(8192 / Math.max(w,h), Math.sqrt(16777216 / (w*h)),
+        Math.max(1,Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)));
+    const width = Math.ceil(w*scale), height = Math.ceil(h*scale);
+    const key = [width,height,...xs,...ys,object.cropX,object.cropY].join();
+    const prev = warped.get(object);
+    if (!object.liveInk && prev && prev.key === key && prev.image === image && prev.paint === object.paintCache) {
+        return { ...prev, cached: true };
+    }
+    const result = { x,y,w,h,key,image,paint:object.paintCache,
+        canvas: prev?.canvas ?? document.createElement("canvas") };
+    const buffer = result.canvas;
+    if (buffer.width !== width || buffer.height !== height) {
+        buffer.width = width;
+        buffer.height = height;
+    }
+    const out = buffer.getContext("2d");
+    out.resetTransform();
+    out.clearRect(0,0,width,height);
+    out.scale(width/w,height/h);
+    out.translate(-x,-y);
+    out.globalCompositeOperation = "lighter";
+    warped.set(object,result);
+    return result;
+}
+
 export const installWarpRenderer = (object) => {
     if (!object || object._funCodeWarpRendererInstalled) return;
     object._funCodeWarpRendererInstalled = true;
@@ -77,17 +112,22 @@ export const installWarpRenderer = (object) => {
         const normalizedCorners = normalizeWarpCorners(this.warpCorners);
         const image = this._element;
         if (!normalizedCorners || isDefaultWarpCorners(normalizedCorners) || !image) {
+            warped.delete(this);
             return this._funCodeOriginalRender.call(this, ctx);
         }
 
         const width = Number(this.width || image.naturalWidth || image.width || 1);
         const height = Number(this.height || image.naturalHeight || image.height || 1);
         const corners = normalizedCorners.map(point => ({ x: point.x * width, y: point.y * height }));
+        const buffer = warpSurface(this,ctx,image,corners);
+        const composite = () => ctx.drawImage(buffer.canvas,buffer.x,buffer.y,buffer.w,buffer.h);
+        if (buffer.cached) return composite();
+        const out = buffer.canvas.getContext("2d");
         const sourceRect = {
             x: Number(this.cropX || 0),
             y: Number(this.cropY || 0),
-            width,
-            height,
+            width: this.ink ? image.width : width,
+            height: this.ink ? image.height : height,
             renderWidth: width,
             renderHeight: height,
         };
@@ -106,10 +146,11 @@ export const installWarpRenderer = (object) => {
                 const d10 = bilinearWarpPoint(corners, u1, v0);
                 const d11 = bilinearWarpPoint(corners, u1, v1);
                 const d01 = bilinearWarpPoint(corners, u0, v1);
-                drawWarpTriangle(ctx, image, sourceRect, [s00, s10, s11], [d00, d10, d11]);
-                drawWarpTriangle(ctx, image, sourceRect, [s00, s11, s01], [d00, d11, d01]);
+                drawWarpTriangle(out, image, sourceRect, [s00, s10, s11], [d00, d10, d11]);
+                drawWarpTriangle(out, image, sourceRect, [s00, s11, s01], [d00, d11, d01]);
             }
         }
+        composite();
     };
 };
 
@@ -151,6 +192,7 @@ function createWarpControls() {
                 target.warpCorners = corners;
                 target.dirty = true;
                 target.setCoords();
+                target.canvas?.fire("object:warping", { target });
                 target.canvas?.requestRenderAll();
                 return true;
             },

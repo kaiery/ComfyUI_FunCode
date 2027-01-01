@@ -9,8 +9,32 @@ style.href = new URL("./canvas/style.css", import.meta.url).href;
 document.head.append(style);
 
 const instances = new Map();
+function editorFor(id) {
+    // A graph restore can reassign an id after onAdded. Prefer the live
+    // node over the registration made while the workflow was constructed.
+    const node = app.graph?.getNodeById?.(id);
+    const editor = node ? node.canvasInstance : instances.get(String(id));
+    return editor instanceof FunCanvas && !editor.disposed ? editor : null;
+}
+
+queueManager.addEventListener("comfy-api-queue-prompt-before", ({ detail }) => {
+    for (const [id, node] of Object.entries(detail.output ?? {})) {
+        if (node.class_type !== "CanvasEditorFunCodeNode") continue;
+        const editor = editorFor(id);
+        if (!editor) continue;
+        // Only send the receipt, never a PNG in prompt or workflow metadata.
+        node.inputs.canvas_revision = editor.confirmedRevision();
+        editor.watchExecution();
+    }
+});
+api.addEventListener("executing", ({ detail }) => {
+    if (detail != null) editorFor(detail)?.watchExecution();
+});
 api.addEventListener("funcode_canvas_update", ({ detail }) => {
-    instances.get(String(detail?.node_id))?.execute(detail.canvas_data);
+    const editor = editorFor(detail?.node_id);
+    if (!editor) return;
+    if ("canvas_data" in detail) editor.execute(detail.canvas_data, detail.request_id);
+    else editor.fetchRequest(detail.request_id);
 });
 
 app.registerExtension({
