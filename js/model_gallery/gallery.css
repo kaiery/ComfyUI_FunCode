@@ -122,7 +122,8 @@ select option { color: var(--fc-text); background: var(--fc-panel); }
     font-variant-numeric: tabular-nums;
     color: var(--fc-accent);
 }
-#added { margin: 0 5px; cursor: pointer; }
+#added { margin: 0 5px; }
+#added, #extended { cursor: pointer; white-space: nowrap; }
 input[type=checkbox] { margin: 0; accent-color: var(--fc-primary); }
 .summary { gap: 10px; color: var(--fc-secondary); padding: 6px 12px 6px 0; }
 #location { color: var(--fc-text); }

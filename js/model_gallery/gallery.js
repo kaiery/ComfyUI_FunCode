@@ -42,10 +42,11 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
             <aside><h3>目录</h3><div id="tree"></div></aside>
             <main>
                 <div class="filters">
-                    <label class="search">${icon("search")}<input type="search" placeholder="搜索路径、名称、版本或触发词" aria-label="搜索模型名称或路径"></label>
+                    <label class="search">${icon("search")}<input type="search" aria-label="搜索模型名称或路径"></label>
                     <select id="scope" aria-label="搜索范围">
                         <option value="current">当前目录</option><option value="all">全部目录</option>
                     </select>
+                    <label id="extended" title="同时搜索正式名称、版本和触发词"><input type="checkbox">扩展搜索</label>
                     <label class="size">卡片大小
                         <input id="size" type="range" min="75" max="175" step="5" value="100" aria-label="卡片大小">
                     </label>
@@ -78,6 +79,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
     const get = selector => root.querySelector(selector);
     const dialog = get("dialog"), tree = get("#tree"), viewport = get("#viewport");
     const search = get("input[type=search]"), scope = get("#scope"), order = get("#order");
+    const extended = get("#extended input");
     const onlyAdded = get("#added input"), empty = get("#empty"), toast = get("output");
     const size = get("#size"), resetSize = get("#reset-size");
     const favorites = get("#favorites"), locate = get("#locate");
@@ -265,8 +267,10 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
     let indexing;
     async function enrich(global, filters, before) {
         indexing?.abort();
-        const triggers = !!search.value.trim();
-        if (!triggers && settings.nameMode === "file") return;
+        const searching = !!filters.query.trim();
+        const full = searching && filters.searchMode === "all";
+        if (!full && settings.nameMode === "file") return;
+        const triggers = full && tab === "loras";
         const current = indexing = new AbortController();
         const pending = items.filter(item => (global || keyOf(item).startsWith(directory))
             && !(triggers ? item.searched : item.named));
@@ -281,7 +285,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
                     { named: true, searched: triggers || item.searched }));
                 grid.updateCards();
             }
-            if (triggers && !state.pending && !state.modal) {
+            if (searching && !state.pending && !state.modal) {
                 const after = filterModels(items, filters);
                 if (after.length !== before.length || after.some((item, i) => before[i] !== item)) {
                     base.filter(after, grid.captureAnchor());
@@ -300,6 +304,7 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         const global = scope.value === "all" && !!search.value.trim();
         const filters = {
             directory, query: search.value, global, order: order.value,
+            searchMode: tab === "loras" && !extended.checked ? settings.nameMode : "all",
             favorites: state.favorites,
             onlyAdded: tab === allowed && onlyAdded.checked, added: state.added, windowsOrder: state.windowsOrder,
         };
@@ -329,6 +334,11 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         try { localStorage.setItem(storageKey(preferenceKey(tab)), JSON.stringify(prefs)); } catch { /* storage disabled */ }
     }
 
+    function updateSearchHint() {
+        search.placeholder = tab !== "loras" ? "搜索路径、名称或版本"
+            : extended.checked ? "搜索路径、名称、版本或触发词" : "搜索文件名、路径或卡片名称";
+    }
+
     async function load(next, refresh = false) {
         save();
         // A completed import must reach the stacks even if the gallery closes during the scan.
@@ -353,16 +363,19 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         get("#base-progress").textContent = "";
         get("#mode").textContent = tab !== initialTab ? incompatible : replacing ? "选择替换模型" : "";
         get("#added").hidden = single || tab !== initialTab;
+        get("#extended").hidden = tab !== "loras";
         selectedKey = null;
         locate.hidden = true;
         if (!refresh) {
             search.value = "";
+            extended.checked = false;
             scope.value = "current";
             onlyAdded.checked = false;
             state.favorites = false;
             favorites.setAttribute("aria-pressed", "false");
             order.value = prefs.order || "asc";
         }
+        updateSearchHint();
         empty.textContent = "正在读取模型…";
         for (const button of root.querySelectorAll("[data-tab]")) {
             button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
@@ -458,6 +471,10 @@ export function openModelGallery({ added, onUse, onRemove, onClose, replacing, a
         clearTimeout(searchTimer);
         // A card may already be clicked while the final keystroke is debouncing.
         searchTimer = setTimeout(() => apply(undefined, true), 100);
+    };
+    extended.onchange = () => {
+        updateSearchHint();
+        apply();
     };
     for (const control of [onlyAdded, order, scope]) control.onchange = () => apply();
     dialog.oncancel = event => {

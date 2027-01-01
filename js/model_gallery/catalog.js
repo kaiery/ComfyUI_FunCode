@@ -63,16 +63,22 @@ export function baseNameFor(item) {
     return !base || base.toLowerCase() === folder.toLowerCase() ? folder : base;
 }
 
-export function filterModels(items, { directory, query, global, order, onlyAdded, added, windowsOrder, favorites, base }) {
+export function filterModels(items, { directory, query, global, order, onlyAdded, added, windowsOrder, favorites, base,
+    searchMode = "file" }) {
     const words = query.trim().replaceAll("\\", "/").toLowerCase().split(/\s+/);
     const matches = items.filter(item => {
         if (!(global && query.trim()) && !keyOf(item).startsWith(directory)) return false;
         if (onlyAdded && !added.has(item.path)) return false;
         if (favorites && !item.favorite) return false;
         if (base != null && baseNameFor(item).toLowerCase() !== base.toLowerCase()) return false;
-        const path = [item.path, item.alias, item.modelName, item.modelVersionName,
-            ...(item.triggers || item.detectedTriggers || [])].join(" ").toLowerCase();
-        return words.every(word => path.includes(word));
+        if (!words[0]) return true;
+        // Cached metadata must not widen a normal search after an index pass.
+        const fields = searchMode === "all"
+            ? [item.path, item.alias, item.modelName, item.modelVersionName,
+                ...(item.triggers || item.detectedTriggers || [])]
+            : [item.path, displayName(item, searchMode)];
+        const text = fields.join(" ").toLowerCase();
+        return words.every(word => text.includes(word));
     });
     if (!windowsOrder) {
         matches.sort((a, b) => compare.compare(a.path.split("/").at(-1), b.path.split("/").at(-1))

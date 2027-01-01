@@ -16,12 +16,27 @@ test("V2 names and triggers are searchable without changing model identities", (
     assert.equal(displayName(item, "version"), "Foreshortening · Initial");
     item.alias = "透视";
     assert.equal(displayName(item, "version"), "透视");
-    const find = query => filterModels([item], { query, directory: "loras/Krea2/" });
+    const find = query => filterModels([item], { query, directory: "loras/Krea2/", searchMode: "all" });
     assert.deepEqual(find("074 透视 foreshortening initial BLUE sky"), [item]);
     item.triggers = ["custom"];
     assert.deepEqual(find("blue sky"), []);
     assert.deepEqual(find("custom"), [item]);
     assert.equal(modelText(item), modelText(sample));
+});
+
+test("normal LoRA search stays on paths and displayed names even with cached triggers", () => {
+    const direct = { ...sample, path: "Moss/LongLegs.safetensors" };
+    const alias = { ...sample, alias: "Long Legs" };
+    const hidden = { ...sample, modelName: "Legs", modelVersionName: "Violet", detectedTriggers: ["legs"] };
+    const custom = { ...sample, triggers: ["legs"] };
+    const find = (searchMode, query = "legs") => filterModels([direct, alias, hidden, custom],
+        { directory: "loras/", query, searchMode, windowsOrder: true });
+    assert.deepEqual(find(), [direct, alias]);
+    assert.deepEqual(find("all"), [direct, alias, hidden, custom]);
+    assert.deepEqual(find("file"), [direct, alias]);
+    assert.deepEqual(find("title"), [direct, alias, hidden]);
+    assert.deepEqual(find("title", "violet"), []);
+    assert.deepEqual(find("version", "violet"), [hidden]);
 });
 
 test("copy syntax keeps relative directories, dots and actual weight", () => {

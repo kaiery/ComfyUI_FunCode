@@ -137,7 +137,17 @@ for (const vue of [false, true]) {
             const item = card(path);
             await open();
             const search = gallery.locator("input[type=search]");
+            const extended = gallery.locator("#extended input");
+            await gallery.locator('.folder[title="loras/"]').click();
+            await gallery.locator("#scope").selectOption("all");
+            assert.equal(await extended.isChecked(), false);
             await search.fill("Studio Palette oceanmist");
+            await gallery.getByText("0 个模型", { exact: true }).waitFor();
+            await extended.check();
+            await gallery.getByText("1 个模型", { exact: true }).waitFor();
+            await extended.uncheck();
+            await gallery.getByText("0 个模型", { exact: true }).waitFor();
+            await extended.check();
             await item.locator("[data-action=edit]").click();
             await modal.locator("#profile h2").waitFor();
             assert.equal(await modal.locator("#profile h2").textContent(), "Studio Palette");
