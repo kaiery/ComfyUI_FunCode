@@ -21,8 +21,8 @@ function createComparison(node, name) {
                 <button class="fullscreen quick" title="全屏对比" aria-label="全屏对比"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
                 <button class="more" title="更多查看工具" aria-label="更多查看工具" popovertarget="options"><svg viewBox="0 0 24 24"><path d="M4 12h.5m7.25 0h.5m7.25 0h.5" stroke-width="3.5"/></svg></button>
                 <select aria-label="IMAGE 拼接方式" title="IMAGE 输出布局，预览顺序保持不变">
-                    <option>横向 AB</option><option>横向 BA</option>
-                    <option>竖向 AB</option><option>竖向 BA</option>
+                    <option value="横向 AB">输出横向AB</option><option value="横向 BA">输出横向BA</option>
+                    <option value="竖向 AB">输出竖向AB</option><option value="竖向 BA">输出竖向BA</option>
                     <option value="lock">锁定当前分割</option>
                 </select>
             </div>

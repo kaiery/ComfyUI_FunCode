@@ -73,6 +73,8 @@ for (const palette of ["dark", "light"]) for (const vue of [false, true]) {
         await slider.press("End");
         assert.equal(await slider.getAttribute("aria-valuenow"), "100");
         const menu = host.getByRole("combobox", { name: "IMAGE 拼接方式" });
+        assert.deepEqual(await menu.locator("option").allTextContents(),
+            ["输出横向AB", "输出横向BA", "输出竖向AB", "输出竖向BA", "锁定当前分割"]);
         const tools = host.locator(".more");
         const badge = host.locator(".badge");
         const layout = () => page.evaluate(async () => (await ed.graphToPrompt()).output[target().id].inputs.layout);
