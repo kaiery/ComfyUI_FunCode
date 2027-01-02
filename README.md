@@ -6,6 +6,8 @@
 
 - **Node Color FunCode** 在画布原生色板末尾增加配色面板，支持节点和分组批量试色、收藏与撤销。
 - **FunCode/Loaders**
+  - **Diffusion + LoRA Stack FunCode** 在同一面板选择扩散模型、精度和 LoRA，输出叠加前后的两路 MODEL。
+  - **Checkpoint + LoRA Stack FunCode** 在同一面板选择完整 Checkpoint 和 LoRA，保留 CLIP 和 VAE。
   - **Checkpoint Loader FunCode** 从图库选择完整 Checkpoint，输出 MODEL、CLIP 和 VAE。
   - **Diffusion Model Loader FunCode** 选择独立扩散模型，使用原生权重精度选项，输出 MODEL。
   - **Embedding Selector FunCode** 选择嵌入文件，输出可直接拼接到提示词的 `embedding:相对路径`。
@@ -69,6 +71,12 @@
 在 `FunCode/Loaders` 添加对应节点。点击选择按钮打开模型图库，点卡片后选择「使用」即可返回画布。再次打开可点击「定位已选」。三个节点共用图库的预览、搜索、收藏、显示名称和备份功能。
 
 使用完整模型时，参考[Checkpoint 与 Embedding 出图示例](workflows/Checkpoint_Embedding_FunCode.json)。如果模型、文本编码器和 VAE 分开存放，参考[独立扩散模型与 LoRA 栈示例](workflows/Diffusion_Model_Loader_FunCode.json)。示例均需先选择本地模型。详见[模型加载与嵌入选择说明](loaders/Model_Loaders_FunCode.md)。
+
+### 主模型与 LoRA 整合节点
+
+打开 [Diffusion + LoRA Stack 示例](workflows/Diffusion_LoRA_Stack_FunCode.json) 或 [Checkpoint + LoRA Stack 示例](workflows/Checkpoint_LoRA_Stack_FunCode.json)。先选主模型，再点「选择 LoRA」。两个节点都保留原栈的预设、调权、曲线、排序和行配色。更换主模型时，当前 LoRA 列表和图库筛选保持不变。
+
+`model` 输出应用 LoRA 的模型，`base_model` 保留本节点叠加前的模型。接入左侧 `model` 后优先使用外接模型，断开即恢复本地选择。Checkpoint 版使用外接模型时，可按需接入 `clip` 和 `vae` 透传。详见[接线与输出说明](loaders/Model_Loaders_FunCode.md)。
 
 ### LoRA Stack Model Only FunCode
 

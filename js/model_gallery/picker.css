@@ -16,6 +16,18 @@ section {
     max-height: 38px;
     background: var(--fc-header);
 }
+.kind, .upstream b { color: var(--fc-text); padding-left: 5px; flex-shrink: 0; font-weight: 600; }
+.kind.orphan { color: var(--fc-warn); }
+.upstream { display: flex; align-items: center; width: 100%; gap: 6px; }
+.upstream span {
+    margin-left: auto;
+    color: var(--fc-secondary);
+    padding-right: 5px;
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
 .selection {
     display: block;
     flex: 1;
@@ -48,4 +60,4 @@ section {
 [data-action=copy]:disabled { opacity: 0.45; cursor: default; }
 [data-action=copy] svg { width: 14px; height: 14px; }
 .open { margin-left: auto; height: 26px; }
-.selection[hidden] ~ .open { width: 100%; }
+.selection[hidden] ~ .open { flex: 1; }

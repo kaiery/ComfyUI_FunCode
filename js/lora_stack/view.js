@@ -14,6 +14,7 @@ import { FloatingPreview } from "./preview.js";
 import { openPresets } from "./presets.js";
 import { attachSort } from "./sortable.js";
 import { curveError } from "./curve.js";
+import { baseWarning } from "./compatibility.js";
 import { openCurve } from "./curve_editor.js";
 import { thumbnail, decimal } from "./curve_plot.js";
 
@@ -271,18 +272,35 @@ export class StackPanel {
         }
     }
 
+    setModelBase(base) {
+        if (this.modelBase === base) return;
+        this.modelBase = base;
+        for (const entry of this.entries.values()) this.showCompatibility(entry);
+    }
+
+    showCompatibility(entry) {
+        const warning = entry.el.querySelector(".base-warning");
+        const text = baseWarning(this.modelBase, entry.declaredBase);
+        warning.hidden = !text;
+        warning.textContent = warning.title = text;
+    }
+
     async fetchInfo(entry) {
         const { el, path } = entry;
         entry.abort?.abort();
         const abort = entry.abort = new AbortController();
         const item = itemFor(entry);
         entry.info = null;
+        entry.declaredBase = null;
+        this.showCompatibility(entry);
         el.classList.remove("missing", "failed");
         el.querySelector(".name").title = path;
         try {
             const info = await request("info", item, abort.signal);
             if (abort.signal.aborted) return;
             showName(entry, displayName({ ...info, path }, settings.nameMode));
+            entry.declaredBase = info.base;
+            this.showCompatibility(entry);
             const base = baseNameFor({ path, base: info.base });
             entry.info = { ...info, base };
             if (base) {
@@ -313,6 +331,7 @@ export class StackPanel {
             ${button("drag", "drag", "拖动排序或使用上下方向键")}
             <input type="checkbox" title="启用 · Alt 单击单独启用或恢复">
             <div class="name"><span></span><small class="zero">零权重 · 跳过</small>
+                <small class="base-warning" role="status" hidden></small>
                 <button data-action="replace">缺失 · 重新定位</button>
                 <button data-action="retry">读取失败 · 重试</button>
             </div>

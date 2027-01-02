@@ -2,6 +2,8 @@
 
 确认日期 2026-12-25 · ComfyUI_FunCode · 第三阶段已验收 · 第四阶段联调记录更新于 2026-12-26 · 第五阶段本地验收记录更新于 2026-12-28
 
+2027-01-02 · 第六阶段新增扩散模型、Checkpoint 两种 LoRA 整合节点，接口与范围见第 11 节。
+
 ## 1. 使用目标与边界
 
 用户从图库连续挑选 LoRA，在单个紧凑节点里查看预览、开关、排序、调整权重，再把生效的模型和文本交给下游。日常操作不需要填写模型路径或 LoRA 语法。Checkpoint、扩散模型和 Embedding 节点共用这套图库。
@@ -513,3 +515,74 @@ FunCode 负责定义需求、维护文件格式、编制样例和验收条件。
 
 - 本地增量包 `tempFiles/LoRAStack/LoRA_Stack_Phase5.zip` 以 `ComfyUI_FunCode/` 为根目录。在已有本项目版本的 `custom_nodes` 下解压合并，重启 ComfyUI 并刷新浏览器。保留原用户数据，不含模型、数据库、测试目录或依赖环境。工作区的 `tempFiles/LoRAStack/LoRA_Curve_Validation.html` 可离线查看 30 张样图、运行记录、采样强度和编辑器截图。
 - 已测范围限于以上模型、设备、串行执行和采样设置。Nunchaku、DoRA 和不兼容的分片或权重变换会提示关闭曲线。未实测其他量化后端、不同 GPU、第三方采样器、多设备并行和视频工作流。在不支持动态旁路的环境中，可取消「启用强度曲线」并应用，重新使用静态加载。
+
+## 11. 第六阶段 · 主模型与 LoRA 栈整合（2027-01-02）
+
+### 11.1 范围与决策
+
+新增两个 `FunCode/Loaders` 节点，在同一面板完成主模型选择与 LoRA 管理。保留 Diffusion Model Loader FunCode、Checkpoint Loader FunCode、LoRA Stack Model Only FunCode 和 Embedding Selector FunCode。旧节点的标识、端口、序列化格式与工作流不变。支持经典画布和 Nodes 2.0。
+
+|节点名称|标识|内置来源|输出顺序|
+|---|---|---|---|
+|Diffusion + LoRA Stack FunCode|`DiffusionLoraStackFunCodeNode`|`unet_name` 选择独立扩散模型，`weight_dtype` 取当前原生 UNETLoader 精度选项，默认 `default`|`model`、`trigger_word`、`loaded_loras`、`base_model`|
+|Checkpoint + LoRA Stack FunCode|`CheckpointLoraStackFunCodeNode`|`ckpt_name` 选择完整 Checkpoint，沿用原生完整性检查|`model`、`clip`、`vae`、`trigger_word`、`loaded_loras`、`base_model`|
+
+- **01 联动筛选暂不采用。** 文件名、路径、别名或模型名片段不能唯一标识模型。选择或切换主模型时，不自动切目录、不改变基础模型筛选、不替用户判断 LoRA 归属。保留人工筛选与图库原有的筛选记忆设置。
+- **02 不实现按主模型记忆组合。** 同一节点切换主模型时保持当前 LoRA 列表、开关、曲线、颜色、权重与顺序，不为不同主模型保存或恢复专属列表。
+- **03 不实现完整模型组合预设。** 现有 LoRA 组合预设和个人曲线预设继续使用原格式，仅作用于 LoRA。正常保存工作流仍会保存当前选择的主模型和精度。
+- **04 兼容性提示。** 仅在两侧明确提供的基础模型资料能识别出明显的架构差异时提示，显示比较依据。缺资料、同族别名、无法可靠区分或使用外接 MODEL 时不猜测。保留排队后的实际未匹配和曲线加载错误。提示不筛选、不改权重、不自动停用或移除任何行。
+
+### 11.2 内外接线与输出约定
+
+1. 两个节点都保留可选的 `model`（MODEL）和 `lora_stack`（LORA_STACK）输入。未连接 `model` 时使用内置选择器。连接时自动使用上游 MODEL，收起本地模型及精度控件，显示来源提示。断开后恢复该节点原有选择。外接时不验证或加载闲置的本地文件。
+2. Checkpoint 版增加可选 `clip`、`vae` 透传输入，外接模式下按连接原样传递。仅需模型时可只接 MODEL。缺失的组件明确提示，不隐式混用历史选择的 Checkpoint。内置模式由所选完整 Checkpoint 提供三件套。
+3. `model` 返回应用本节点有效 LoRA 后的 MODEL。空栈原样返回。`base_model` 返回进入本节点栈前的 MODEL，保留上游已有的处理，允许分支对比。本节点仅改变 MODEL，CLIP、VAE 不叠加 LoRA。
+4. `trigger_word` 与 `loaded_loras` 保持原栈语义。触发词按生效顺序合并去重，含动态行。标签只记录匹配的静态值和非零水平线。外接静态栈先应用，内部同路径覆盖，Solo、未匹配、零权重及缺失行规则沿用第 2、10 节。
+
+### 11.3 面板与加载行为
+
+```text
+Diffusion + LoRA Stack FunCode           Checkpoint + LoRA Stack FunCode
+○ model                 model ●          ○ model                 model ●
+○ lora_stack     trigger_word ●          ○ lora_stack             clip ●
+                 loaded_loras ●          ○ clip                    vae ●
+                   base_model ●          ○ vae            trigger_word ●
+                                                          loaded_loras ●
+                                                            base_model ●
+[扩散模型路径     复制 更换模型]           [Checkpoint 路径   复制 更换模型]
+[weight_dtype          default]           [全选 已启用   预设  选择 LoRA]
+[全选 已启用   预设  选择 LoRA]           [拖动 开关 名称 编辑 曲线 权重]
+[拖动 开关 名称 编辑 曲线 权重]           [运行详情与外接栈按需显示]
+```
+
+- 模型选择区沿用图库范围、目录搜索、收藏、预览、定位、复制、缺失重选和资料编辑。切换模型不改 LoRA 列表。LoRA 区复用已有行组件、增删排序、行配色、Solo、铅笔编辑、静态调权、动态曲线、预设、运行反馈、外接栈和自动高度。
+- 普通权重、控制点强度和目标强度左右按钮固定 ±0.05，框内滚轮 ±0.01，双击保留数值。鼠标悬停、展示名称、颜色和查看状态不参与加载。
+- **缓存独立。** 复用原生加载逻辑。连续调整 LoRA 时复用同一来源的基础模型，缓存不含已叠加本节点 LoRA 的结果。切换路径、精度、文件版本或来源时避免误用旧模型。不得为每行或每组权重长期缓存整份主模型。保留 LoRA 文件与触发词变更检测。
+- 保存、复制和重载使用相对路径及现有 `stack_config` 格式，行颜色只进工作流属性。两处节点的临时查看状态独立。无本地选择又未接上游、缺失文件、精度不支持、损坏曲线等给出清楚的中文提示。
+
+### 11.4 实施与验收顺序
+
+|步骤|工作和验收依据|
+|---|---|
+|1 需求|先登记接口、保留项、排除项、兼容性证据和缓存边界，再改运行代码|
+|2 后端|注册两个新节点，验证本地与外接来源、组件透传、空栈、动态与静态、文本输出、缓存复用及分支隔离|
+|3 前端|复用主模型选择器和 LoRA 面板，处理外接提示、布局、工作流恢复、运行详情和非阻断兼容性提示|
+|4 回归|在隔离实例用可复现的小模型测试实际排队、连线、预设、切换、重载和缓存。核对两种画布、不同主题和原独立节点|
+|5 交付|更新使用说明与验证记录，同步前核对安装文件并备份，复测安装版。保留未经验证的场景说明|
+
+### 11.5 本地实施记录与验证
+
+- 实现入口为 `loaders/loader_stack.py` 和 `loaders/__init__.py`。两个新节点调用已有的模型加载器和 `apply_stack`。前端复用模型选择器与 LoRA 栈，`js/lora_stack/loader.js` 负责两者的接线状态，同一节点只有一份 LoRA 列表。
+- 同一执行实例最多保留最近一次本地来源的未叠加结果。切换主模型、精度或文件版本时重新加载，运行外接 MODEL 时释放此本地引用。基础模型与本节点的补丁结果分开，清理执行缓存或重新创建实例后可能需要重新加载。
+- `js/lora_stack/compatibility.js` 只比较图库明确提供的基础系列字段。当前仅对可识别的 SD 1、SD 2、SDXL、SD 3、Flux.1、Flux.2、Qwen Image、Wan 系列之间的差异提示。未收录的名称不推断。实际补丁是否匹配由加载器决定。
+- Checkpoint 在外接模式下只传递实际接入的组件。遗漏必需的 CLIP 或 VAE 时，使用该输出的一支会收到 ComfyUI 的阻断提示。仅连接 CLIP 或 VAE 而未连接 MODEL 时，面板和排队校验都会提醒补接 MODEL 或断开外部组件。
+
+|验证|结果|
+|---|---|
+|后端测试|61 项通过，含来源校验、文件变更、精度切换、同一实例调权、分支独立、CLIP/VAE 透传、外接覆盖、Solo、静态与动态行|
+|前端与端到端测试|139 项通过，覆盖经典画布浅色、Nodes 2.0 深色、独立节点、两种整合面板、切换来源、预设跨节点复用、行色与精度恢复、复制、曲线和图库|
+|实际排队|隔离 ComfyUI CPU 实例加载合成的小型扩散模型和完整 Checkpoint，静态与动态行一起执行。两种模型来源均走通原生 KSampler 和 VAE 解码，检查了 64 × 64 的 PNG 预览。外接 Checkpoint 时也验证了本地路径失效的情况|
+
+测试入口为 源码仓库中的 `tests/test_loader_stack.py` 和 `tests/loader_stack.browser.test.cjs`，测试模型由 `tests/model_loader_fixture.py` 生成。浏览器用例需针对独立测试目录运行。没有用正式用户的权重、数据库和正在执行的队列进行验证。本轮未实测大型 GPU 模型和第三方量化加载器。
+
+[使用与接线说明](../loaders/Model_Loaders_FunCode.md) · [Diffusion 示例](../workflows/Diffusion_LoRA_Stack_FunCode.json) · [Checkpoint 示例](../workflows/Checkpoint_LoRA_Stack_FunCode.json)

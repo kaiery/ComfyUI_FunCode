@@ -1,12 +1,32 @@
 # 用模型图库加载模型与选择 Embedding
 
-三个节点位于 `FunCode/Loaders`。在画布空白处双击，输入下表中的英文名称即可添加。模型文件需要事先放在 ComfyUI 已注册的目录中。
+三个独立选择器和两个整合节点都位于 `FunCode/Loaders`。在画布空白处双击，输入节点名称即可添加。模型文件需要事先放在 ComfyUI 已注册的目录中。
 
 |节点|可选目录|输出|用途|
 |---|---|---|---|
 |Checkpoint Loader FunCode|`checkpoints`|`MODEL`、`CLIP`、`VAE`|从一个完整文件加载采样、文本编码和解码需要的组件|
 |Diffusion Model Loader FunCode|`diffusion_models`，含已注册的 `unet`|`MODEL`|加载独立扩散模型，文本编码器与 VAE 另接|
 |Embedding Selector FunCode|`embeddings`|`embedding`，类型为 `STRING`|把嵌入语法传给提示词拼接或编码节点|
+
+## 在一个节点里选择主模型和 LoRA
+
+|适用情况|整合节点|输出从上到下|
+|---|---|---|
+|单独存放扩散模型，文本编码器与 VAE 另接|[Diffusion + LoRA Stack FunCode 示例](../workflows/Diffusion_LoRA_Stack_FunCode.json)|`model`、`trigger_word`、`loaded_loras`、`base_model`|
+|使用含 CLIP 和 VAE 的完整模型|[Checkpoint + LoRA Stack FunCode 示例](../workflows/Checkpoint_LoRA_Stack_FunCode.json)|`model`、`clip`、`vae`、`trigger_word`、`loaded_loras`、`base_model`|
+
+1. 在顶部选择主模型。扩散模型的 `weight_dtype` 可先保留 `default`，Checkpoint 版自动提供 CLIP 和 VAE。
+2. 点下方「选择 LoRA」连续添加，再关闭图库。可按住 Alt 单击复选框单独试用一行，点击 ∿ 编辑强度曲线。用法与[独立 LoRA 栈](LoRA_Stack_Model_Only_FunCode.md)相同。空列表也可以运行。
+3. 将 `model` 接到采样器。需要对照时，固定种子和提示词，改接 `base_model`。这个输出保留进入当前节点时已有的处理，包括上游 LoRA。两条分支共享未叠加当前栈的主模型。Checkpoint 的 `clip` 和 `vae` 不受 LoRA 影响。
+4. `trigger_word` 包含匹配的动态行触发词。`loaded_loras` 只列出匹配的静态行和非零水平线。详见[标签与曲线说明](LoRA_Stack_Model_Only_FunCode.md)。
+
+**外接已有模型**　接入左侧 `model` 后，顶部改为「使用外接 MODEL」，本地选择和精度暂停使用。断开后恢复。Checkpoint 版若还要从本节点输出 CLIP 或 VAE，请把所需组件一并接到对应输入。只需 MODEL 时可以不接这两个组件。若想改回本地 Checkpoint，请同时断开外部组件。
+
+**外接静态栈**　两种节点都能接 `lora_stack`，先处理外接行，再处理内部列表。相同路径以内置行的设置为准。
+
+**切换主模型**　会保留列表、顺序、开关、配色、权重与曲线。原有 LoRA 预设可在三种栈节点间共用，应用预设不会更换主模型。图库筛选由用户控制。双方资料标注了可识别且明显不同的基础系列时，行内会列出两侧标注，供核对。没有提示也不保证兼容，请结合实际加载结果判断。
+
+扩散模型示例用于预览触发词与静态标签。Checkpoint 示例已连接正负提示词、采样器、VAE 和图片预览，默认按 SD 1.5 设置。两个示例均不附带模型文件。
 
 ## 选择、预览与更换
 
@@ -18,7 +38,7 @@
 
 节点与 [LoRA 栈](LoRA_Stack_Model_Only_FunCode.md) 使用同一套图库资料。保存显示名称或导入备份后，节点会显示「目录 / 显示名称」。文件名和模型目录保持原样。图库设置中的 JSON 导入导出可迁移这些资料，模型文件和预览素材需另外备份。
 
-## 两个可导入的示例
+## 独立节点示例
 
 ### 完整 Checkpoint 与 Embedding
 
@@ -46,10 +66,14 @@ Checkpoint 节点通过 ComfyUI 原生 `CheckpointLoaderSimple` 读取文件。�
 
 工作流按类别保存带扩展名的相对路径，路径分隔符统一为 `/`。复制 Checkpoint 或扩散模型时取得的是无目录、无扩展名的原始模型名。通过 API 提交时，请使用下表中的参数。
 
-|节点类型 ID|必填参数示例|
+|节点类型 ID|本地模型参数示例|
 |---|---|
 |`CheckpointLoaderFunCodeNode`|`{"ckpt_name":"SD15/Model.safetensors"}`|
 |`DiffusionModelLoaderFunCodeNode`|`{"unet_name":"Base/Model.safetensors","weight_dtype":"default"}`|
 |`EmbeddingSelectorFunCodeNode`|`{"embedding_name":"风格/Harbor.v1.safetensors"}`|
+|`DiffusionLoraStackFunCodeNode`|`{"unet_name":"Base/Model.safetensors","weight_dtype":"default","stack_config":"{}"}`|
+|`CheckpointLoraStackFunCodeNode`|`{"ckpt_name":"SD15/Model.safetensors","stack_config":"{}"}`|
+
+整合节点的 `stack_config` 使用原 LoRA 栈的 JSON 字符串格式。传入上游 `model` 连线后，可省略本地路径与精度。
 
 模型选择框没有外接插口。迁移工作流时，在目标机器的同一模型类别下保留相对路径即可。未选择、文件不存在、路径越界或精度无效时，相关分支会在排队校验时提示。升级插件后重启 ComfyUI，并在浏览器按 Ctrl + F5 刷新。

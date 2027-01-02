@@ -4,6 +4,8 @@
 
 要用相同的图库选择基础模型，可以把 [Checkpoint Loader 或 Diffusion Model Loader](Model_Loaders_FunCode.md) 的 `MODEL` 接到栈的 `model` 输入。也可以直接打开[扩散模型与 LoRA 栈示例](../workflows/Diffusion_Model_Loader_FunCode.json)。
 
+如果想在一块面板里选择主模型和 LoRA，可用 [Diffusion + LoRA Stack FunCode](../workflows/Diffusion_LoRA_Stack_FunCode.json) 或 [Checkpoint + LoRA Stack FunCode](../workflows/Checkpoint_LoRA_Stack_FunCode.json)。它们沿用下文的行操作、预设和曲线。左侧 `model` 可选，右侧另有 `base_model` 供对照。详见[整合节点接线说明](Model_Loaders_FunCode.md)。
+
 ## 快速试用
 
 1. 打开[示例工作流](../workflows/LoRA_Stack_Model_Only_FunCode.json)，在左侧选择本机已有的基础扩散模型。示例不附带模型文件。

@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { StackPanel } from "./lora_stack/view.js";
+import { bindLoader } from "./lora_stack/loader.js";
 import { addGalleryWidget } from "./model_gallery/panel.js";
 
 const TYPE = "LoraStackModelOnlyFunCodeNode";
@@ -23,10 +24,14 @@ app.registerExtension({
         return { FUNCODE_LORA_LIST: addStackWidget };
     },
     nodeCreated(node) {
-        if (node.comfyClass !== TYPE) return;
-        const widget = node.widgets.find(w => w.name === "stack_config");
+        const widget = node.widgets?.find(w => w.type === "funcode_lora_list" && w.stackPanel);
+        if (!widget) return;
         const panel = widget.stackPanel;
-        const minimum = () => node.computeSize()[1];
+        const picker = node.widgets.find(w => w.modelPicker);
+        const dtype = node.widgets.find(w => w.name === "weight_dtype");
+        // Nodes 2.0 adds a gap for the precision widget between both DOM panels.
+        const minimum = () => node.computeSize()[1] +
+            (dtype && !dtype.hidden && app.extensionManager.setting.get("Comfy.VueNodes.Enabled") ? 4 : 0);
         // Both renderers may call onResize after writing node.size. Compare to
         // our own last height instead of relying on event ordering.
         let autoHeight;
@@ -46,9 +51,15 @@ app.registerExtension({
             node.graph?.change();
             node.setDirtyCanvas(true, true);
         };
+        const reset = () => {
+            if (!panel.external.hidden || !panel.runToggle.hidden) panel.showExternal(null);
+            fit();
+        };
+        const updateSource = picker && bindLoader(node, panel, picker, dtype, reset);
         const configured = node.onConfigure;
         node.onConfigure = function (data) {
             const result = configured?.apply(this, arguments);
+            updateSource?.();
             panel.restoreColors(data.properties?.funcode_lora_colors);
             autoHeight = undefined;
             if (data.properties?.funcode_auto_height ?? !data.size) fit(true);
@@ -65,7 +76,7 @@ app.registerExtension({
             return result;
         };
         api.addEventListener("execution_error", ({ detail }) => {
-            if (detail?.node_type !== TYPE || String(detail.node_id) !== String(node.id) || !node.graph) return;
+            if (detail?.node_type !== node.comfyClass || String(detail.node_id) !== String(node.id) || !node.graph) return;
             panel.showFailure(detail.exception_message || "请检查 LoRA 路径及曲线配置");
             fit();
         }, { signal: panel.events.signal });
@@ -95,10 +106,12 @@ app.registerExtension({
         const connections = node.onConnectionsChange;
         node.onConnectionsChange = function (type, index) {
             const result = connections?.apply(this, arguments);
-            if (type === 1 && this.inputs[index]?.name === "lora_stack" &&
-                (!panel.external.hidden || !panel.runToggle.hidden)) {
-                panel.showExternal(null);
-                fit();
+            if (type === 1) {
+                const name = this.inputs[index]?.name;
+                if (updateSource && ["model", "clip", "vae", "weight_dtype"].includes(name)) {
+                    updateSource();
+                    reset();
+                } else if (name === "lora_stack") reset();
             }
             return result;
         };
@@ -107,6 +120,7 @@ app.registerExtension({
             panel.dispose();
             return removed?.apply(this, arguments);
         };
+        updateSource?.();
         node.setSize([560, minimum()]);
         autoHeight = node.size[1];
     },

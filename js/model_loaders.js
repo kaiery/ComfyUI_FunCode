@@ -69,6 +69,31 @@ class ModelPicker {
         const next = typeof value === "string" ? value.replaceAll("\\", "/") : "";
         if (next === this.path) return;
         this.path = next;
+        this.onSourceChange?.();
+        this.refresh();
+    }
+
+    bindStack(onBase, onSourceChange) {
+        this.onBase = onBase;
+        this.onSourceChange = onSourceChange;
+        this.upstream = document.createElement("div");
+        this.upstream.className = "upstream";
+        this.upstream.setAttribute("role", "status");
+        this.upstream.innerHTML = "<b>使用外接 MODEL</b><span></span>";
+        this.kindLabel = document.createElement("span");
+        this.kindLabel.className = "kind";
+        this.selection.before(this.upstream, this.kindLabel);
+    }
+
+    setExternal(connected, message, orphan) {
+        this.upstream.querySelector("span").textContent = message;
+        if (this.external === connected && this.orphan === orphan) return;
+        this.orphan = orphan;
+        this.kindLabel.classList.toggle("orphan", orphan);
+        this.kindLabel.textContent = orphan ? "请接入 MODEL" : this.label;
+        this.kindLabel.title = orphan ? "使用外接组件时请接入 MODEL，或断开 CLIP 和 VAE 以使用本地 Checkpoint。" : "";
+        this.external = connected;
+        if (connected) this.closeGallery?.();
         this.refresh();
     }
 
@@ -95,7 +120,12 @@ class ModelPicker {
 
     render(error) {
         const name = displayName({ ...this.info, path: this.path }, settings.nameMode);
-        this.selection.hidden = this.copy.hidden = !this.path;
+        if (this.upstream) {
+            this.upstream.hidden = !this.external;
+            this.openButton.hidden = this.external;
+            this.kindLabel.hidden = this.external || (!this.path && !this.orphan);
+        }
+        this.selection.hidden = this.copy.hidden = this.external || !this.path;
         // An embedding can need its extension to disambiguate another file.
         this.copy.disabled = this.kind === "embeddings" && !this.info;
         this.selection.querySelector(".directory").textContent = this.path.slice(0, this.path.lastIndexOf("/") + 1);
@@ -106,7 +136,8 @@ class ModelPicker {
             : warn ? "路径含空格或特殊字符，CLIP 可能截断" : "";
         this.selection.title = error ? this.path + "\n" + error.message
             : warn ? this.path + "\n" + this.status.textContent : this.path;
-        this.openButton.querySelector("span").textContent = this.path ? "更换" : "选择 " + this.label;
+        this.openButton.querySelector("span").textContent = this.path
+            ? (this.upstream ? "更换模型" : "更换") : "选择 " + this.label;
         this.openButton.setAttribute("aria-label", (this.path ? "更换 " : "选择 ") + this.label);
     }
 
@@ -115,12 +146,14 @@ class ModelPicker {
         this.preview.hide();
         this.resetCopy();
         this.info = null;
+        this.onBase?.(null);
         this.render();
-        if (!this.path || this.events.signal.aborted) return;
+        if (this.external || !this.path || this.events.signal.aborted) return;
         const { signal } = this.controller = new AbortController();
         try {
             const info = await request("info", { kind: this.kind, path: this.path }, signal);
             if (signal.aborted) return;
+            this.onBase?.(info.base);
             this.info = { ...info, base: info.base || kinds[this.kind] };
             this.version = Date.now();
             this.render();
@@ -149,6 +182,7 @@ class ModelPicker {
 function addPicker(node, name) {
     const picker = new ModelPicker(pickers[name]);
     const widget = addGalleryWidget(node, name, picker, "funcode_model_picker", 48, 242);
+    widget.modelPicker = picker;
     picker.changed = path => {
         widget.value = path;
         widget.callback?.(path);
@@ -169,7 +203,7 @@ app.registerExtension({
         return { FUNCODE_MODEL_PICKER: addPicker };
     },
     nodeCreated(node) {
-        if (!node.widgets?.some(w => w.type === "funcode_model_picker")) return;
+        if (!node.widgets?.some(w => w.type === "funcode_model_picker") || node.widgets.some(w => w.stackPanel)) return;
         node.setSize([Math.max(390, node.size[0]), node.computeSize()[1]]);
     },
 });

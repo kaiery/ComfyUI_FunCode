@@ -1,0 +1,192 @@
+{
+  "id": "62663157-4e43-4991-98c4-d2d091b3c5e8",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "DiffusionLoraStackFunCodeNode",
+      "pos": [
+        62,
+        152
+      ],
+      "size": [
+        560,
+        261
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": null
+        },
+        {
+          "name": "lora_stack",
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": null
+        },
+        {
+          "name": "trigger_word",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "loaded_loras",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "base_model",
+          "type": "MODEL",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "DiffusionLoraStackFunCodeNode",
+        "funcode_auto_height": true
+      },
+      "widgets_values": [
+        "",
+        "default",
+        "{\"rows\":[],\"solo\":null}"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "PreviewAny",
+      "pos": [
+        730,
+        152
+      ],
+      "size": [
+        360,
+        155
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "title": "触发词 · trigger_word",
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "pos": [
+        730,
+        400
+      ],
+      "size": [
+        360,
+        155
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "title": "已加载标签 · loaded_loras",
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 5,
+      "type": "Note",
+      "pos": [
+        62,
+        662
+      ],
+      "size": [
+        560,
+        190
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "title": "独立扩散模型 · 运行前",
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "1. 点击「选择 扩散模型」并选择本机文件。精度可先保留 default。\n2. 点击「选择 LoRA」添加兼容的 LoRA，按需调整权重或曲线。\n3. 运行后在右侧查看触发词和静态标签。动态行只输出触发词。\n\n此示例只加载模型并预览文本。继续出图时，请将 model 接到采样器，另接匹配的文本编码器和 VAE。base_model 可用于对比叠加前的模型。"
+      ]
+    }
+  ],
+  "links": [
+    [
+      2,
+      1,
+      1,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      1,
+      2,
+      4,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.9,
+      "offset": [
+        92,
+        12
+      ]
+    }
+  },
+  "version": 0.4
+}

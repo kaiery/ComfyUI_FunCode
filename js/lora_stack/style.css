@@ -158,7 +158,10 @@ input[type=checkbox] {
 .missing .name span, .failed .name span, .muted .name span { -webkit-line-clamp: 1; }
 .missing .zero, .failed .zero { display: none; }
 .missing .name span { color: var(--fc-danger); }
-.zero { color: var(--fc-warn); font-size: 11px; }
+.zero, .base-warning { color: var(--fc-warn); font-size: 11px; }
+.name:has(.base-warning:not([hidden])) span { -webkit-line-clamp: 1; }
+.base-warning { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted .base-warning { display: none; }
 .row-tools { display: flex; flex-direction: column; align-items: center; }
 .row-tools button { height: 17px; }
 [data-action=edit] { width: 17px; }

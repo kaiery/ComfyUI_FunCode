@@ -88,6 +88,8 @@ pip-delete-this-directory.txt
 !/tests/model_loader_fixture.py
 !/tests/test_model_loaders.py
 !/tests/model_loaders.browser.test.cjs
+!/tests/test_loader_stack.py
+!/tests/loader_stack.browser.test.cjs
 htmlcov/
 .tox/
 .nox/
