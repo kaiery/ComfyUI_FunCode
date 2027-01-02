@@ -8,7 +8,8 @@ import { changeCanvas } from "../node_colors/selection.js";
 import { galleryEvents, loadSettings, settings } from "../model_gallery/settings.js";
 import { openModelGallery } from "../model_gallery/gallery.js";
 import { openEditor } from "../model_gallery/editor.js";
-import { adjust, choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
+import { weightControl, bindWeight } from "./weight.js";
+import { choose, enabled, moveRow, parseConfig, toggle } from "./state.js";
 import { FloatingPreview } from "./preview.js";
 import { openPresets } from "./presets.js";
 import { attachSort } from "./sortable.js";
@@ -30,13 +31,6 @@ function showName({ el, path, check }, alias) {
     el.querySelector(".name span").textContent = name;
     check.setAttribute("aria-label", "启用 " + name);
     el.querySelector("[data-action=edit]").setAttribute("aria-label", "编辑模型 " + name);
-}
-
-function weightTips({ el, input }) {
-    const tip = `单击 ±${settings.step} · Shift ±${settings.shiftStep} · Ctrl ±${settings.ctrlStep}`;
-    el.querySelector("[data-action=minus]").title = "减小权重 · " + tip;
-    el.querySelector("[data-action=plus]").title = "增大权重 · " + tip;
-    input.title = `输入权重 · 聚焦后滚轮 ±${settings.wheelStep} · 双击重置为 ${formatWeight(settings.weight)}`;
 }
 
 function showCurve(entry) {
@@ -119,10 +113,16 @@ export class StackPanel {
         };
         this.events = new AbortController();
         const { signal } = this.events;
-        galleryEvents.addEventListener("settings", () => {
-            for (const entry of this.entries.values()) weightTips(entry);
-            this.refresh();
-        }, { signal });
+        // Nodes 2.0 forwards wheel events during capture unless the panel has focus.
+        // Intercept only the hovered weight, without moving focus into the node.
+        if (app.extensionManager.setting.get("Comfy.VueNodes.Enabled")) {
+            document.addEventListener("wheel", event => {
+                if (event.target !== this.host) return;
+                const input = event.composedPath()[0];
+                if (input.matches?.(".weight input")) input.onwheel(event);
+            }, { capture: true, passive: false, signal });
+        }
+        galleryEvents.addEventListener("settings", () => this.refresh(), { signal });
         galleryEvents.addEventListener("model", event => {
             if (event.detail.kind === "loras") this.refresh(event.detail.path);
         }, { signal });
@@ -321,11 +321,7 @@ export class StackPanel {
                 <button data-action="curve" aria-haspopup="dialog"><svg viewBox="0 0 56 18" aria-hidden="true">
                     <path fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span></span></button>
             </div>
-            <div class="weight">
-                ${button("minus", "left", "减小权重")}
-                <input type="number" min="-100" max="100" step="any" aria-label="模型权重">
-                ${button("plus", "right", "增大权重")}
-            </div>
+            ${weightControl("模型权重")}
             <div class="actions">
                 ${button("color", "palette", "设置行颜色")}
                 ${button("remove", "close", "从列表移除")}
@@ -337,7 +333,11 @@ export class StackPanel {
         const check = el.querySelector("input[type=checkbox]");
         const input = el.querySelector("input[type=number]");
         const entry = { el, path, check, input, curveButton: el.querySelector("[data-action=curve]") };
-        weightTips(entry);
+        bindWeight(input, () => entry.row.weight, value => {
+            entry.row.weight = value;
+            input.value = formatWeight(value);
+            this.commit();
+        });
         showName(entry);
         // A click or weight change hides the preview without leaving the row.
         el.onpointerenter = el.onpointermove = el.onpointerup = event => {
@@ -356,40 +356,17 @@ export class StackPanel {
             }
         };
         input.onblur = () => { input.value = formatWeight(entry.row.weight); };
-        input.addEventListener("wheel", event => {
-            if (input.disabled || this.root.activeElement !== input || !event.deltaY || event.shiftKey || event.ctrlKey || event.metaKey) return;
-            event.preventDefault();
-            const weight = adjust(entry.row.weight, -Math.sign(event.deltaY), event, settings);
-            input.value = formatWeight(weight);
-            if (weight === entry.row.weight) return;
-            entry.row.weight = weight;
-            this.commit();
-        }, { passive: false });
-        input.onkeydown = event => {
-            if (event.key === "Enter" || event.key === "Escape") input.blur();
-        };
-        input.ondblclick = () => {
-            if (input.disabled) return;
-            entry.row.weight = settings.weight;
-            input.value = formatWeight(settings.weight);
-            this.commit();
-        };
         el.onclick = event => {
             const control = event.target.closest("button");
             if (!control) return;
             const action = control.dataset.action;
             const row = entry.row;
-            if (action === "minus" || action === "plus") {
-                if (input.disabled) return;
-                row.weight = adjust(row.weight, action === "plus" ? 1 : -1, event, settings);
-            } else if (action === "remove") return this.remove(row.path);
+            if (action === "remove") return this.remove(row.path);
             else if (action === "replace") return this.open(row.path);
             else if (action === "retry") return this.fetchInfo(entry);
             else if (action === "color") return this.openColors(entry, control);
             else if (action === "edit") return this.editModel(entry);
             else if (action === "curve") return this.editCurve(entry);
-            else return;
-            this.commit();
         };
         this.fetchInfo(entry);
         return entry;

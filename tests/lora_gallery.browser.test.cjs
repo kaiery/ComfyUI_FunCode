@@ -412,12 +412,11 @@ for (const vue of [false, true]) {
             await run("light, Blue");
         });
 
-        step("settings clear caches, control wheel, arrows, default weights and source priority", async () => {
+        step("settings clear caches and control defaults and sources without overriding fixed steps", async () => {
             await open();
             await gallery.locator("#settings").click();
             await field("weight").fill("0.8");
-            await field("step").fill("0.2");
-            await field("wheelStep").fill("0.03");
+            for (const key of ["step", "shiftStep", "ctrlStep", "wheelStep"]) assert.equal(await field(key).count(), 0);
             await field("delay").fill("50");
             await field("playback").selectOption("off");
             await field("triggerSource").selectOption("text");
@@ -443,12 +442,12 @@ for (const vue of [false, true]) {
             assert.equal((await read()).rows[0].weight, 1);
             const weight = rows.first().locator(".weight input");
             await weight.dblclick();
-            assert.equal((await read()).rows[0].weight, 0.8);
+            assert.equal((await read()).rows[0].weight, 1);
             await rows.first().locator("[data-action=minus]").click();
-            assert.equal((await read()).rows[0].weight, 0.6);
+            assert.equal((await read()).rows[0].weight, 0.95);
             await weight.click();
             await page.mouse.wheel(0, 120);
-            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[0].weight === 0.57);
+            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[0].weight === 0.94);
             await weight.press("Enter");
         });
 
@@ -546,7 +545,7 @@ for (const vue of [false, true]) {
             await checkWidth(1440, 900);
             await modal.locator("#append").click();
             assert.deepEqual(await colors(), originalColors);
-            assert.deepEqual((await read()).rows.map(row => row.weight), [0.77, 0.8]);
+            assert.deepEqual((await read()).rows.map(row => row.weight), [0.99, 0.8]);
             assert.equal((await read()).rows[1].enabled, false);
             await rows.first().locator("input[type=checkbox]").click({ modifiers: ["Alt"] });
             await presets();

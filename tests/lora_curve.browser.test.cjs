@@ -102,6 +102,22 @@ for (const vue of [false, true]) {
         assert.doesNotMatch(await field("sampling-note").textContent(), /保存工作流/);
         await click("enable");
         assert.equal(await field("strength").inputValue(), "0.8");
+        const checkWeight = async (id, start) => {
+            const input = field(id), controls = input.locator("..");
+            await input.dblclick();
+            assert.equal(Number(await input.inputValue()), start);
+            await controls.locator("[data-action=minus]").click({ modifiers: ["Control"] });
+            assert.equal(Number(await input.inputValue()), +(start - .05).toFixed(2));
+            await controls.locator("[data-action=plus]").click({ modifiers: ["Shift"] });
+            assert.equal(Number(await input.inputValue()), start);
+            await input.hover();
+            await page.mouse.wheel(0, -120);
+            await page.waitForFunction(({ id, expected }) => document.querySelector(".funcode-model-modal")
+                .shadowRoot.getElementById(id).valueAsNumber === expected, { id, expected: +(start + .01).toFixed(2) });
+            await input.press("ArrowDown");
+            assert.equal(Number(await input.inputValue()), start);
+        };
+        await checkWeight("strength", 0.8);
         await field("shape").selectOption("middle");
         assert.equal(await field("curve-plot").locator("circle").count(), 4);
         await shot("edit");
@@ -314,6 +330,7 @@ for (const vue of [false, true]) {
         await field("shape").selectOption("out");
         await field("target").fill("0.6");
         await field("target").press("Tab");
+        await checkWeight("target", 0.6);
         assert.ok(await field("apply").isEnabled());
         await apply();
         assert.equal(await rows.nth(2).locator(".zero").isVisible(), false);

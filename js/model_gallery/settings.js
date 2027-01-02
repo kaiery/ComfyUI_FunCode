@@ -4,7 +4,7 @@ import { backupControls, bindBackup, importPreview } from "./backup.js";
 
 // First paint and old workflows use the original values until the server responds.
 export const settings = {
-    weight: 1, step: 0.5, shiftStep: 0.1, ctrlStep: 0.01, wheelStep: 0.05,
+    weight: 1,
     delay: 300, playback: "hover", triggerSource: "auto", rememberBase: false,
     nameMode: "file", useRecommendation: false,
 };
@@ -40,18 +40,12 @@ export const originLabel = key => ({
 })[key] || sources[key] || "未检测到触发词";
 
 export function openSettings(onClose, onRefresh) {
-    const controls = [
-        ["weight", "默认权重"], ["step", "箭头步幅"], ["wheelStep", "滚轮步幅"],
-        ["shiftStep", "Shift 步幅"], ["ctrlStep", "Ctrl / ⌘ 步幅"],
-    ];
     const ui = modal("settings", "模型库设置", `
         <form>
             <section>
                 <h3>LoRA 权重</h3>
-                <div class="numbers">${controls.map(([key, label]) =>
-                    `<label>${label}<input type="number" name="${key}" required
-                       min="${key === "weight" ? -100 : 0.0001}" max="100" step="any"></label>`).join("")}
-                </div>
+                <label>默认权重<input type="number" name="weight" required min="-100" max="100" step="any"></label>
+                <p>静态权重与曲线强度的左右按钮每次调整 0.05，框内滚轮每次调整 0.01。</p>
                 <label class="check"><input name="useRecommendation" type="checkbox">新增 LoRA 时优先使用推荐权重</label>
                 <p>依次采用个人推荐、平台明确值、默认权重。已添加的行保持原值。</p>
             </section>
@@ -119,7 +113,9 @@ export function openSettings(onClose, onRefresh) {
         onRefresh();
     });
     function readForm() {
-        const values = {};
+        // The settings API and old backups still require the four legacy step fields.
+        const { step, wheelStep, shiftStep, ctrlStep } = settings;
+        const values = { step, wheelStep, shiftStep, ctrlStep };
         for (const el of form.elements) {
             if (!el.name) continue;
             values[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? el.valueAsNumber : el.value;

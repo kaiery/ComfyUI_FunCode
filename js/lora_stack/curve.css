@@ -20,6 +20,12 @@ dialog.curve {
     max-width: 100%;
 }
 .curve-tools input[type=number] { width: 100px; padding-right: 2px; }
+#target-wrap, .point-weight, .curve-tools .weight { display: inline-flex; align-items: center; gap: 6px; }
+.curve-tools .weight { gap: 0; }
+.curve-tools .weight button { padding: 0; width: 24px; }
+.curve-tools .weight svg { width: 15px; height: 15px; }
+.curve-tools .weight input { width: 76px; padding: 0 2px; text-align: center; appearance: textfield; }
+.curve-tools .weight input::-webkit-inner-spin-button { appearance: none; }
 .curve-tools :disabled { opacity: .6; }
 .curve-tools input:invalid { color: var(--fc-danger); }
 #curve-head label { cursor: pointer; font-weight: 600; }

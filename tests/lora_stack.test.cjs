@@ -129,15 +129,15 @@ test("ordinary clicks during Solo toggle the visible checkbox and leave Solo", (
 });
 
 test("weight steps, bounds and decimals", () => {
-    assert.equal(adjust(1, 1, {}), 1.5);
-    assert.equal(adjust(0.7, 1, { shiftKey: true }), 0.8);
-    assert.equal(adjust(0.7, -1, { ctrlKey: true }), 0.69);
-    assert.equal(adjust(-1, 1, { metaKey: true }), -0.99);
-    assert.equal(adjust(99.9, 1, {}), 100);
+    assert.equal(adjust(1, 1, {}), 1.05);
+    assert.equal(adjust(0.7, 1, { shiftKey: true }), 0.75);
+    assert.equal(adjust(0.7, -1, { ctrlKey: true }), 0.65);
+    assert.equal(adjust(-1, 1, { metaKey: true }), -0.95);
+    assert.equal(adjust(99.99, 1, {}), 100);
     assert.equal(adjust(-100, -1, {}), -100);
     const wheel = { type: "wheel" };
-    assert.equal(adjust(0.6, 1, wheel), 0.65);
-    assert.equal(adjust(0.03, -1, wheel), -0.02);
+    assert.equal(adjust(0.6, 1, wheel), 0.61);
+    assert.equal(adjust(0.003, -1, wheel), -0.007);
     assert.equal(adjust(99.99, 1, wheel), 100);
     assert.equal(adjust(-99.99, -1, wheel), -100);
 });
@@ -170,14 +170,14 @@ test("preset append retains the stack and Solo, replace restores saved switches 
     assert.equal(preset[1].enabled, false);
 });
 
-test("custom steps affect new rows and adjustments, never missing-file relocation", () => {
+test("legacy settings cannot override fixed steps or affect missing-file relocation", () => {
     const state = parseConfig();
     choose(state, "A.pt", null, -0.45);
     choose(state, "B.pt", "A.pt", 1.25);
     assert.equal(state.rows[0].weight, -0.45);
     const options = { wheelStep: 0.02, step: 0.2, ctrlStep: 0.002, shiftStep: 0.06 };
-    assert.equal(adjust(0.1, 1, { type: "wheel" }, options), 0.12);
-    assert.equal(adjust(0.1, -1, {}, options), -0.1);
-    assert.equal(adjust(0, 1, { metaKey: true }, options), 0.002);
-    assert.equal(adjust(0, 1, { shiftKey: true }, options), 0.06);
+    assert.equal(adjust(0.1, 1, { type: "wheel" }, options), 0.11);
+    assert.equal(adjust(0.1, -1, {}, options), 0.05);
+    assert.equal(adjust(0, 1, { metaKey: true }, options), 0.05);
+    assert.equal(adjust(0, 1, { shiftKey: true }, options), 0.05);
 });

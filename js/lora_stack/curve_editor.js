@@ -2,6 +2,7 @@ import { modal } from "../model_gallery/modal.js";
 import { copyText } from "../model_gallery/media.js";
 import { label } from "../model_gallery/catalog.js";
 import { enabled } from "./state.js";
+import { weightControl, bindWeight } from "./weight.js";
 import { checkPoints, curveError, effectivePoints, presetPoints, shapes } from "./curve.js";
 import { curvePlot, dash, decimal, ink } from "./curve_plot.js";
 import { bindLibrary, libraryMarkup } from "./curve_library.js";
@@ -17,7 +18,7 @@ const markup = `
     <div id="repair" hidden><p></p><button id="remove-curve">移除损坏的曲线</button></div>
     <div class="curve-tools" id="toolbar">
         <select id="shape" aria-label="内置曲线预设"></select>
-        <label id="target-wrap" hidden>目标强度<input id="target" type="number" min="-100" max="100" step="any"></label>
+        <div id="target-wrap" hidden><label for="target">目标强度</label>${weightControl("目标强度", "target")}</div>
         <span class="spacer"></span>
         <button id="copy">复制曲线</button><button id="paste">粘贴曲线</button>
         <button id="reset">重置曲线</button>
@@ -29,10 +30,10 @@ const markup = `
     <div id="point-tools" class="curve-tools">
         <select id="point" aria-label="选择控制点"></select>
         <label>位置 %<input id="position" type="number" min="0" max="100" step="any"></label>
-        <label>强度<input id="strength" type="number" min="-100" max="100" step="any"></label>
+        <div class="point-weight"><label for="strength">强度</label>${weightControl("控制点强度", "strength")}</div>
         <button id="delete-point" class="danger">删除点</button>
     </div>
-    <p id="gesture">拖动调节，双击空白处加点，右键或 Delete 删除内点。方向键微调 0.1% 或 0.01。</p>
+    <p id="gesture">拖动调节，双击空白处加点，右键或 Delete 删除内点。强度按钮 ±0.05，滚轮 ±0.01。</p>
     <div id="legend" hidden></div>
     <p id="sampling-note">按模型噪声水平取值，少步采样可能跳过较短区间。</p>
     ${libraryMarkup}`;
@@ -146,6 +147,7 @@ export function openCurve(state, row, title, apply, onClose) {
         strength.value = points[selected][1];
         position.disabled = get("#delete-point").disabled = !editable || end;
         strength.disabled = select.disabled = !editable;
+        for (const button of strength.parentElement.querySelectorAll("button")) button.disabled = !editable;
         get("#copy").disabled = !!problem;
         paint([{ index: 0, points: editable ? points : flat() }], editable ? selected : -1);
     }
@@ -223,6 +225,12 @@ export function openCurve(state, row, title, apply, onClose) {
         status();
         render();
     };
+    for (const field of [strength, target]) {
+        bindWeight(field, () => field.valueAsNumber || 0, value => {
+            field.value = value;
+            field.onchange();
+        });
+    }
     for (const field of [position, strength]) {
         field.onchange = () => {
             const [x, y] = points[selected];
@@ -233,15 +241,15 @@ export function openCurve(state, row, title, apply, onClose) {
                 compare.disabled = get("#apply").disabled = true;
             }
         };
-        field.onkeydown = event => {
-            if (event.key === "Enter") field.blur();
-            if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
-            event.preventDefault();
-            const direction = event.key === "ArrowUp" ? 1 : -1;
-            field.value = round(field.valueAsNumber + direction * (field === position ? .1 : .01), 8);
-            field.onchange();
-        };
     }
+    position.onkeydown = event => {
+        if (event.key === "Enter") position.blur();
+        if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const direction = event.key === "ArrowUp" ? 1 : -1;
+        position.value = round(position.valueAsNumber + direction * .1, 8);
+        position.onchange();
+    };
     get("#reset").onclick = () => edit(flat(), 0, "flat");
     get("#remove-curve").onclick = () => {
         edit(flat(), 0, "flat");

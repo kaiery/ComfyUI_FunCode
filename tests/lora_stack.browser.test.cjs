@@ -455,11 +455,11 @@ for (const vue of [false, true]) {
             const before = await read();
             const row = rows.first(), input = row.locator(".weight input");
             await zoomFrom(host.locator("header"));
-            await zoomFrom(input);
+            await zoomFrom(row.locator("[data-action=minus]"));
             await input.click();
             await zoomFrom(row.locator(".name"));
             await input.press("Escape");
-            await zoomFrom(input);
+            await zoomFrom(row.locator("[data-action=plus]"));
             assert.deepEqual(await read(), before);
         });
 
@@ -486,15 +486,14 @@ for (const vue of [false, true]) {
             await input.dblclick();
             await input.press("Enter");
             await host.locator("header").hover();
-            assert.equal((await read()).config.rows[0].weight, 1);
+            assert.equal((await read()).config.rows[0].weight, 99.99);
             assert.deepEqual((await read()).config.rows.map(r => r.path), [blue, clip, sunset]);
         });
 
-        await t.test("focused weight wheel adjusts by 0.05 without snapping manual decimals or zooming", async () => {
+        await t.test("weight wheel adjusts by 0.01 without snapping manual decimals or zooming", async () => {
             const input = rows.first().locator(".weight input");
             const scale = await page.evaluate(() => editor.canvas.ds.scale);
-            await input.click();
-            await input.fill("0.6");
+            await input.hover();
             const roll = async (delta, expected) => {
                 await page.mouse.wheel(0, delta);
                 await page.waitForFunction(value => stackNode().widgets[0].stackPanel.state.rows[0].weight === value, expected);
@@ -503,10 +502,12 @@ for (const vue of [false, true]) {
                 assert.equal(saved.rows[0].weight, expected);
                 assert.equal(config.rows[0].weight, expected);
             };
-            await roll(-120, 0.65);
+            await roll(-120, 100);
+            await input.fill("0.6");
+            await roll(-120, 0.61);
             await roll(120, 0.6);
             await input.fill("0.03");
-            await roll(100, -0.02);
+            await roll(100, 0.02);
             assert.equal(await page.evaluate(() => editor.canvas.ds.scale), scale);
             await input.fill("1");
             await input.press("Enter");
@@ -526,7 +527,7 @@ for (const vue of [false, true]) {
             assert.equal(await preview.locator(".path").textContent(), "A/Blue");
             await input.hover();
             await page.mouse.wheel(0, 100);
-            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[0].weight === 0.85);
+            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[0].weight === 0.89);
             await row.locator(".name").hover();
             await image.waitFor();
             await host.locator("header").hover();
@@ -534,7 +535,7 @@ for (const vue of [false, true]) {
             await row.hover();
             await image.waitFor();
             assert.ok(await input.evaluate(el => el.matches(":focus")));
-            assert.equal((await read()).config.rows[0].weight, 0.85);
+            assert.equal((await read()).config.rows[0].weight, 0.89);
             await input.fill("1");
             await toggle.check();
 
@@ -625,10 +626,10 @@ for (const vue of [false, true]) {
             await first.locator("[data-action=minus]").click();
             await first.locator("[data-action=plus]").click({ modifiers: ["Shift"] });
             await first.locator("[data-action=minus]").click({ modifiers: ["Control"] });
-            assert.equal((await read()).config.rows[0].weight, 0.59);
+            assert.equal((await read()).config.rows[0].weight, 0.95);
             const weight = first.locator("input[type=number]");
             await weight.dblclick();
-            assert.equal((await read()).config.rows[0].weight, 1);
+            assert.equal((await read()).config.rows[0].weight, 0.95);
             await weight.fill("-0.35");
             await weight.press("Enter");
             assert.equal((await read()).config.rows[0].weight, -0.35);
@@ -730,7 +731,7 @@ for (const vue of [false, true]) {
             assert.equal(await card(blue).locator(".confirm").isVisible(), false);
             await add(clip);
             assert.equal(await gallery.count(), 0);
-            assert.equal((await read()).config.rows[0].weight, 0.5);
+            assert.equal((await read()).config.rows[0].weight, 0.95);
             assert.equal((await read()).config.rows[0].path, clip);
             assert.deepEqual(await page.evaluate(() => stackNode().serialize().properties.funcode_lora_colors),
                 { [clip]: hex });
@@ -779,7 +780,7 @@ for (const vue of [false, true]) {
             assert.equal((await read()).config.rows[1].weight, 1);
             await weight.click();
             await page.mouse.wheel(0, -100);
-            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[1].weight === 1.05);
+            await page.waitForFunction(() => stackNode().widgets[0].stackPanel.state.rows[1].weight === 1.01);
             assert.equal(await content.evaluate(el => el.scrollTop), 36);
             await weight.press("Enter");
             await page.evaluate(async () => {
