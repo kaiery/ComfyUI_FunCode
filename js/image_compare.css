@@ -1,0 +1,40 @@
+:host {
+    display: block; width: 100%; height: 100%; min-height: 0; pointer-events: none;
+    font: 12px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+[hidden] { display: none !important; }
+section {
+    display: flex; flex-direction: column; height: 100%; overflow: hidden;
+    user-select: none; color: var(--input-text, #ddd);
+}
+header { display: flex; flex-wrap: wrap; padding: 1px 6px 5px; gap: 4px; }
+header div { display: flex; align-items: center; gap: 5px; pointer-events: auto; }
+header div:last-child { margin-left: auto; }
+button {
+    color: inherit; border: 0; border-radius: 5px; background: transparent;
+    font: 20px/20px system-ui; width: 24px; height: 24px; padding: 0 0 3px; cursor: pointer;
+}
+button:hover:enabled { background: #8884; }
+button:disabled { opacity: .35; cursor: default; }
+.view {
+    --split: 50%;
+    position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 8px;
+    display: grid; place-items: center; background: var(--comfy-input-bg, #202124);
+    pointer-events: auto; touch-action: none;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+}
+img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.paired { cursor: ew-resize; }
+.paired .a { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.paired .b { clip-path: inset(0 0 0 var(--split)); }
+.handle {
+    position: absolute; top: 0; bottom: 0; left: var(--split); width: 1px;
+    display: grid; place-items: center; background: #fffd; box-shadow: 0 0 3px #0009;
+}
+.handle svg {
+    position: absolute; width: 23px; height: 23px; border-radius: 50%; border: 1px solid #fffd;
+    fill: none; stroke: white; stroke-width: 1.7; stroke-linejoin: round;
+    background: #2228; backdrop-filter: blur(4px); box-shadow: 0 2px 6px #0004;
+}
+.handle:focus-visible svg { outline: 2px solid #60baff; }
+[role=status] { position: relative; padding: 4px 9px; border-radius: 5px; background: #222b; color: #eee; }

@@ -1,4 +1,5 @@
 from .load_image_node import LoadImageFunCodeNode
+from .image_compare_node import ImageCompareFunCodeNode
 from .empty_latent_node import EmptyLatentFunCodeNode
 from .canvas_nodes import CanvasDataFunCodeNode, CanvasEditorFunCodeNode
 from .smart_tile_planner_node import SmartTilePlannerFunCodeNode
@@ -7,6 +8,7 @@ from .h3_image_reference_conditioning_node import H3ImageReferenceConditioningFu
 
 NODE_CLASS_MAPPINGS = {
     "LoadImageFunCodeNode": LoadImageFunCodeNode,
+    "ImageCompareFunCodeNode": ImageCompareFunCodeNode,
     "EmptyLatentFunCodeNode": EmptyLatentFunCodeNode,
     "CanvasDataFunCodeNode": CanvasDataFunCodeNode,
     "CanvasEditorFunCodeNode": CanvasEditorFunCodeNode,
@@ -17,6 +19,7 @@ NODE_CLASS_MAPPINGS = {
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "LoadImageFunCodeNode": "Load Image FunCode",
+    "ImageCompareFunCodeNode": "Compare Images FunCode",
     "EmptyLatentFunCodeNode": "Empty Latent FunCode",
     "CanvasDataFunCodeNode": "Canvas Data FunCode",
     "CanvasEditorFunCodeNode": "Canvas Editor FunCode",

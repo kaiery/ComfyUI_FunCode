@@ -15,6 +15,8 @@
   - **Memory Cleanup FunCode** 串入工作流，收到上游数据后清理资源并原样输出。
 - **FunCode/Image**
   - **Load Image FunCode** 从 Input、Output 或「最近生成」选择图片，输出图像和遮罩。
+  - **Compare Images FunCode** 在经典画布和 Nodes 2.0 上滑动对比两张图，也可分别浏览两路批次。
+  - **Compare Images FunCode** 在经典画布和 Nodes 2.0 上滑动对比两张图，也可分别浏览两路批次。
   - **智能分块规划 (Smart Tile Planner)**：按图像尺寸计算块宽、块高和重叠布局，输出可接原生分块与合并节点。
   - **Auto Image Registration (自动图像配准)**：用参考图校正目标图的轻微几何偏移。
   - **H3 Image 参考编码 (FunCode)**：独立控制 H3 的 VAE 参考编码尺寸，输出条件与采样 latent。
@@ -152,6 +154,18 @@
 - 关闭弹窗后，仍可根据回收目录中 `metadata.json` 记录的原相对路径，手动将同目录图片移回 input 对应目录；若原文件名已存在，先重命名现有文件，避免覆盖。原目录若已被移除，先重新创建目录再恢复。回收目录不会自动清空，也不会出现在图库中。
 - 重命名和删除会同步当前画布中引用同一文件的 Load Image / Load Image FunCode 节点；删除当前选中图片会清空选择，需要重新选图。磁盘上已保存的工作流需自行更新文件引用。
 - 更新本功能后，**重启 ComfyUI 并强制刷新浏览器**，以加载文件操作接口和新版图库脚本。
+
+### Compare Images FunCode
+
+在 `FunCode/Image` 中添加 **Compare Images FunCode**，或搜索「图像对比」。接入 `image_a` 和 `image_b` 后运行工作流。在预览区左右移动鼠标即可对比，左侧显示 A，右侧显示 B。分界线获得键盘焦点后，方向键可微调，Home 和 End 分别显示完整的 B 和 A。
+
+只接一路时显示整张图。批次包含多张图片时，用上方的 A、B 箭头分别翻页。预览保留原图比例，使用 ComfyUI 临时目录。这个节点没有输出端口，与原生 **Compare Images** 可以同时使用。
+
+### Compare Images FunCode
+
+在 `FunCode/Image` 中添加 **Compare Images FunCode**，或搜索「图像对比」。接入 `image_a` 和 `image_b` 后运行工作流。在预览区左右移动鼠标即可对比，左侧显示 A，右侧显示 B。分界线获得键盘焦点后，方向键可微调，Home 和 End 分别显示完整的 B 和 A。
+
+只接一路时显示整张图。批次包含多张图片时，用上方的 A、B 箭头分别翻页。预览保留原图比例，使用 ComfyUI 临时目录。这个节点没有输出端口，与原生 **Compare Images** 可以同时使用。
 
 ### 智能分块规划 (Smart Tile Planner)
 
