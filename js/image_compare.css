@@ -1,40 +1,84 @@
 :host {
-    display: block; width: 100%; height: 100%; min-height: 0; pointer-events: none;
+    display: block; position: relative; width: 100%; height: 100%; min-height: 0; pointer-events: none;
     font: 12px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+    color: var(--input-text, #ddd); container-type: inline-size;
 }
 [hidden] { display: none !important; }
-section {
-    display: flex; flex-direction: column; height: 100%; overflow: hidden;
-    user-select: none; color: var(--input-text, #ddd);
-}
+section { display: flex; flex-direction: column; height: 100%; user-select: none; }
+/* Cover the empty widget gutter in Nodes 2.0 (z=10), below its resize grips (z=30). */
+:host([data-vue]) { z-index: 11; }
+:host([data-vue]:not(:fullscreen)) section { position: absolute; inset: 0 -12px -12px; height: auto; }
 header { display: flex; flex-wrap: wrap; padding: 1px 6px 5px; gap: 4px; }
 header div { display: flex; align-items: center; gap: 5px; pointer-events: auto; }
 header div:last-child { margin-left: auto; }
-button {
-    color: inherit; border: 0; border-radius: 5px; background: transparent;
-    font: 20px/20px system-ui; width: 24px; height: 24px; padding: 0 0 3px; cursor: pointer;
+button, select, input {
+    pointer-events: auto; color: inherit; border: 0; border-radius: 5px; background: transparent;
+    font: inherit; height: 21px; padding: 0 4px; cursor: pointer;
 }
-button:hover:enabled { background: #8884; }
+button { display: inline-grid; place-items: center; }
+header button { font: 20px/20px system-ui; width: 24px; height: 24px; padding: 0 0 3px; }
+button:hover:enabled, select:hover { background: #8884; }
 button:disabled { opacity: .35; cursor: default; }
+.tools {
+    display: flex; align-items: center; position: absolute; right: 68px; top: -44px;
+    gap: 2px; white-space: nowrap;
+}
+.tools button { width: 22px; padding: 0; }
+svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tools select { width: 98px; background-color: #8882; }
+option { color: CanvasText; background: Canvas; }
+#options {
+    pointer-events: auto; position: fixed; margin: 0; inset: auto; width: 208px;
+    padding: 10px; border-radius: 10px; border: 1px solid #8885; box-shadow: 0 6px 18px #0003;
+    background: var(--comfy-menu-bg, Canvas); color: var(--fg-color, CanvasText); font-size: 13px;
+}
+#options label, .shortcuts { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
+#options select, #options button { background-color: #8882; height: 26px; }
+#options small { display: block; opacity: .8; line-height: 1.6; }
+.tools button[aria-pressed="true"] { color: #48b6ee; background: #48b6ee22; }
+.lock { width: 100%; margin: 6px 0; }
+@container (max-width: 354px) { .tools .quick { display: none; } }
+:host(:fullscreen) { background: #161719; color: white; pointer-events: auto; }
+:host(:fullscreen) .tools { position: static; justify-content: center; padding: 6px; }
+:host(:fullscreen) .quick { display: grid; }
+:host(:fullscreen) .idle :is(.tools,header) { visibility: hidden; }
 .view {
-    --split: 50%;
-    position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 8px;
-    display: grid; place-items: center; background: var(--comfy-input-bg, #202124);
-    pointer-events: auto; touch-action: none;
+    --split: 50%; --cross: 50%; --x: var(--split); --y: var(--cross);
+    position: relative; flex: 1; min-height: 0; overflow: hidden;
+    display: grid; place-items: center; background: var(--check, var(--comfy-input-bg, #202124));
+    outline: none;
+}
+.view.vertical { --x: var(--cross); --y: var(--split); }
+.hit {
+    position: absolute; inset: 0; pointer-events: auto; touch-action: none;
+    /* Only the pointer surface yields to the canvas resize grip. */
     clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
 }
-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.layer, img, .difference { position: absolute; inset: 0; width: 100%; height: 100%; }
+img, .difference { object-fit: contain; transform: var(--transform); transform-origin: 0 0; }
 .paired { cursor: ew-resize; }
-.paired .a { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
-.paired .b { clip-path: inset(0 0 0 var(--split)); }
-.handle {
-    position: absolute; top: 0; bottom: 0; left: var(--split); width: 1px;
-    display: grid; place-items: center; background: #fffd; box-shadow: 0 0 3px #0009;
+.paired.vertical { cursor: ns-resize; }
+.paired .first { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.paired .second { clip-path: inset(0 0 0 var(--split)); }
+.paired.vertical .first { clip-path: inset(0 0 calc(100% - var(--split)) 0); }
+.paired.vertical .second { clip-path: inset(var(--split) 0 0 0); }
+.handle { position: absolute; inset: 0; outline: none; }
+.handle::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: var(--split); width: 1px;
+    background: #fffd; box-shadow: 0 0 3px #0009;
 }
-.handle svg {
-    position: absolute; width: 23px; height: 23px; border-radius: 50%; border: 1px solid #fffd;
-    fill: none; stroke: white; stroke-width: 1.7; stroke-linejoin: round;
-    background: #2228; backdrop-filter: blur(4px); box-shadow: 0 2px 6px #0004;
+.vertical .handle::before { inset: var(--split) 0 auto; height: 1px; width: auto; }
+.badge {
+    position: absolute; left: clamp(16px,var(--x),100% - 16px); top: clamp(16px,var(--y),100% - 16px);
+    transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center;
+    box-sizing: border-box; width: 32px; height: 32px; border-radius: 50%; border: 1px solid #fffc;
+    background: #161c24da; backdrop-filter: blur(4px); box-shadow: 0 2px 6px #0005; transition: opacity .18s;
 }
-.handle:focus-visible svg { outline: 2px solid #60baff; }
-[role=status] { position: relative; padding: 4px 9px; border-radius: 5px; background: #222b; color: #eee; }
+.badge b { width: 13px; font: 650 12px/13px system-ui; text-align: center; color: #65d5ff; }
+.badge b + b { color: #ffb568; }
+.vertical .badge { flex-direction: column; }
+.handle:focus-visible .badge { outline: 2px solid #60baff; }
+.idle .badge:not(.pinned), .magnifying .badge { opacity: 0; }
+.loupe { position: absolute; border-radius: 50%; box-shadow: 0 0 0 2px white, 0 3px 12px #0007; background: inherit; }
+[role=status], .hint { position: relative; padding: 4px 9px; border-radius: 5px; background: #222c; color: #eee; }
+.hint { position: absolute; left: 8px; bottom: 8px; }

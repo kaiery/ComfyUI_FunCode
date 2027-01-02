@@ -1,74 +1,70 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { setupViewer } from "./image_compare/viewer.js";
 
 function previewUrl({ filename, subfolder = "", type }) {
     return api.apiURL("/view?" + new URLSearchParams({ filename, subfolder, type }));
 }
 
-function createComparison(node) {
+function createComparison(node, name) {
     const host = document.createElement("div");
     host.className = "funcode-image-compare";
+    host.dataset.captureWheel = "true";
+    host.toggleAttribute("data-vue", !!app.extensionManager.setting.get("Comfy.VueNodes.Enabled"));
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
         <link rel="stylesheet" href="${new URL("./image_compare.css", import.meta.url).href}">
         <section>
+            <div class="tools">
+                <button class="background quick" aria-label="检查背景"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path fill="currentColor" stroke="none" d="M3 3h9v9H3zm9 9h9v9h-9z"/></svg></button>
+                <button class="axis quick" title="切换分割方向" aria-label="切换分割方向"><svg viewBox="0 0 24 24"><path d="M12 2v20M8 4H4v16h4M16 4h4v16h-4"/></svg></button>
+                <button class="fullscreen quick" title="全屏对比" aria-label="全屏对比"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+                <button class="more" title="更多查看工具" aria-label="更多查看工具" popovertarget="options"><svg viewBox="0 0 24 24"><path d="M4 12h.5m7.25 0h.5m7.25 0h.5" stroke-width="3.5"/></svg></button>
+                <select aria-label="IMAGE 拼接方式" title="IMAGE 输出布局，预览顺序保持不变">
+                    <option>横向 AB</option><option>横向 BA</option>
+                    <option>竖向 AB</option><option>竖向 BA</option>
+                    <option value="lock">锁定当前分割</option>
+                </select>
+            </div>
+            <div id="options" popover>
+                <div class="shortcuts"><button class="background">检查背景</button><button class="axis">切换方向</button><button class="fullscreen">全屏</button></div>
+                <label>自定义背景<input type="color" value="#468e81"></label>
+                <label>圆标常显<input type="checkbox"></label>
+                <label>预览差异<select class="diff">
+                    <option value="">关闭</option><option value="1">×1</option><option value="5">×5</option><option value="10">×10</option>
+                    <option value="heat">热力图</option></select></label>
+                <label>局部放大镜<select class="lens">
+                    <option value="">关闭</option><option value="2">×2</option><option value="4">×4</option><option value="8">×8</option></select></label>
+                <button class="lock">锁定当前分割 (L)</button>
+                <small>Alt + 滚轮缩放，Alt + 拖动平移<br>双击复位，按住 A 或 B 单独查看</small>
+            </div>
             <header hidden></header>
-            <div class="view">
-                <img class="b" alt="图像 B" draggable="false" hidden>
-                <img class="a" alt="图像 A" draggable="false" hidden>
+            <div class="view" tabindex="0" aria-label="图像对比">
+                <div class="layer second"><img class="b" alt="图像 B" draggable="false" hidden></div>
+                <div class="layer first"><img class="a" alt="图像 A" draggable="false" hidden></div>
+                <canvas class="difference" hidden></canvas>
                 <div class="handle" role="slider" tabindex="0" aria-label="对比分界线" aria-valuenow="50" hidden>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 8-4 4 4 4m6-8 4 4-4 4"/></svg>
+                    <div class="badge"><b>A</b><b>B</b></div>
                 </div>
+                <canvas class="loupe" hidden></canvas>
                 <span role="status">接入图像后运行</span>
+                <span class="hint" hidden></span>
+                <div class="hit"></div>
             </div>
         </section>`;
     const get = selector => root.querySelector(selector);
-    const header = get("header"), view = get(".view"), handle = get(".handle"), status = get("[role=status]");
-    let position = 50;
-    function move(percent) {
-        position = Math.min(100, Math.max(0, percent));
-        view.style.setProperty("--split", position + "%");
-        handle.setAttribute("aria-valuenow", Math.round(position));
-    }
-    function follow(event) {
-        if (handle.hidden || event.buttons & 4) return;
-        const rect = view.getBoundingClientRect();
-        if (rect.width) move(100 * (event.clientX - rect.left) / rect.width);
-    }
-    view.onpointermove = follow;
-    view.onpointerdown = event => {
-        if (event.button !== 0 || handle.hidden) return;
-        view.setPointerCapture(event.pointerId);
-        follow(event);
-        event.stopPropagation();
-    };
-    // Nodes 2.0 already forwards wheel input to the canvas during capture.
-    if (!app.extensionManager.setting.get("Comfy.VueNodes.Enabled")) {
-        host.addEventListener("wheel", event => {
-            event.preventDefault();
-            event.stopPropagation();
-            app.canvas.canvas.dispatchEvent(new WheelEvent("wheel", event));
-        }, { passive: false });
-        host.addEventListener("pointerdown", event => {
-            if (event.button !== 1) return;
-            event.preventDefault();
-            event.stopPropagation();
-            app.canvas.canvas.dispatchEvent(new PointerEvent("pointerdown", event));
-        }, true);
-    }
-    handle.onkeydown = event => {
-        const targets = { ArrowLeft: position - 1, ArrowRight: position + 1, Home: 0, End: 100 };
-        if (!Object.hasOwn(targets, event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        move(targets[event.key]);
-    };
+    const header = get("header"), status = get("[role=status]");
+    const viewer = setupViewer(host, get, value => {
+        widget.value = value;
+        widget.callback?.(value);
+        node.graph?.change();
+        node.setDirtyCanvas(true, true);
+    });
 
     function reflect() {
         const ready = sides.filter(side => !side.image.hidden);
         header.hidden = sides.every(side => side.urls.length < 2);
-        handle.hidden = ready.length !== 2;
-        view.classList.toggle("paired", !handle.hidden);
+        viewer.refresh(ready.length === 2);
         const failed = sides.filter(side => side.failed).map(side => side.label);
         status.hidden = !!ready.length && !failed.length;
         status.textContent = failed.length ? failed.join(" / ") + " 预览失效，请重新运行" : "接入图像后运行";
@@ -145,18 +141,18 @@ function createComparison(node) {
         sync();
     });
     visibility.observe(host);
-    const widget = node.addDOMWidget("compare", "funcode_image_compare", host, {
-        serialize: false, hideOnZoom: false, margin: 0,
+    const widget = node.addDOMWidget(name, "funcode_image_compare", host, {
+        hideOnZoom: false, hideInPanel: true, margin: 0,
         getMinHeight: () => 150,
+        getValue: () => viewer.layout,
+        setValue: value => { viewer.layout = value; },
         onDraw(w) {
-            // Leave the bottom-right resize handle to the Classic canvas.
             w.width = Math.max(1, node.size[0] - 16);
             if (!host.style.width) host.style.width = "calc(100% + 16px)";
         },
     });
-    widget.serialize = false;
+    widget.serializeValue = () => viewer.layout;
     widget.computeLayoutSize = () => ({ minWidth: 280, minHeight: 150 });
-    node.setSize([400, 350]);
 
     const executed = node.onExecuted;
     node.onExecuted = function (output) {
@@ -179,6 +175,7 @@ function createComparison(node) {
     };
     const removed = node.onRemoved;
     node.onRemoved = function () {
+        viewer.dispose();
         visibility.disconnect();
         clearTimeout(timer);
         for (const { image } of sides) {
@@ -187,11 +184,15 @@ function createComparison(node) {
         }
         return removed?.apply(this, arguments);
     };
+    return { widget };
 }
 
 app.registerExtension({
     name: "FunCode.ImageCompareFunCodeNode",
+    getCustomWidgets() {
+        return { FUNCODE_IMAGE_LAYOUT: createComparison };
+    },
     nodeCreated(node) {
-        if (node.comfyClass === "ImageCompareFunCodeNode") createComparison(node);
+        if (node.comfyClass === "ImageCompareFunCodeNode") node.setSize([400, 350]);
     },
 });
